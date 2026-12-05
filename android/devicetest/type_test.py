@@ -48,7 +48,13 @@ def check(name, got, want):
     print(("PASS " if ok else "FAIL ") + f"{name}: got {got!r}, want {want!r}")
     if not ok: failures.append(name)
 
-adb("shell", "ime", "enable", f"{PKG}/.TapKeyboardService")
+# Android can take a few seconds to notice a newly installed keyboard.
+IME = f"{PKG}/.TapKeyboardService"
+for _ in range(30):
+    if IME in adb("shell", "ime", "list", "-a", "-s"): break
+    time.sleep(2)
+print("keyboards installed:", adb("shell", "ime", "list", "-a", "-s").split())
+adb("shell", "ime", "enable", IME)
 adb("shell", "ime", "set", f"{PKG}/.TapKeyboardService")
 adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
 time.sleep(3)
