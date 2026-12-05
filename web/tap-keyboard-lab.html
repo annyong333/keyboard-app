@@ -1,0 +1,608 @@
+<title>Tap Keyboard Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: one-screen phone app. Tabs on top, the working area in the middle,
+   and a real-size iPhone keyboard pinned to the bottom edge (full width, like the real one). */
+:root{
+  --bg:#eef0f3; --surface:#ffffff; --ink:#161a22; --muted:#5a6271; --line:#d6dae1;
+  --accent:#2b62d9; --accent-soft:#dfe8fb; --good:#17804a; --bad:#c23d0c; --warn:#9a6a00;
+  --kb-bg:#d1d4da; --key:#ffffff; --key-fn:#abb0ba; --key-ink:#0b0b0c; --key-edge:#8a8e96; --key-hit:#b9cdf6;
+  --font-ui:"Atkinson Hyperlegible", system-ui, -apple-system, sans-serif;
+  --font-num:"JetBrains Mono", ui-monospace, Menlo, monospace;
+  --font-key:-apple-system, "SF Pro Text", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#111317; --surface:#1b1e24; --ink:#eceef2; --muted:#9aa1ae; --line:#2e333c;
+  --accent:#7aa2ff; --accent-soft:#1f2a44; --good:#4cc485; --bad:#ff8a5c; --warn:#e3b341;
+  --kb-bg:#2a2b2f; --key:#5f6066; --key-fn:#3c3d42; --key-ink:#ffffff; --key-edge:#1a1a1c; --key-hit:#3b5aa8;
+  color-scheme:dark; } }
+:root[data-theme="dark"]{
+  --bg:#111317; --surface:#1b1e24; --ink:#eceef2; --muted:#9aa1ae; --line:#2e333c;
+  --accent:#7aa2ff; --accent-soft:#1f2a44; --good:#4cc485; --bad:#ff8a5c; --warn:#e3b341;
+  --kb-bg:#2a2b2f; --key:#5f6066; --key-fn:#3c3d42; --key-ink:#ffffff; --key-edge:#1a1a1c; --key-hit:#3b5aa8;
+  color-scheme:dark; }
+
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-ui);font-size:15px;line-height:1.45;overflow:hidden;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#app{height:100%;display:grid;grid-template-rows:auto 1fr auto}
+.gutter{padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}
+
+header{padding-block:10px 8px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);background:var(--surface)}
+header h1{font-size:16px;margin:0;font-weight:700;letter-spacing:.01em;white-space:nowrap}
+nav{display:flex;gap:4px;background:var(--bg);padding:3px;border-radius:9px}
+nav button{font:inherit;font-size:13px;font-weight:700;border:0;background:transparent;color:var(--muted);padding:6px 10px;border-radius:7px;cursor:pointer}
+nav button[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+nav button:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+main{overflow-y:auto;-webkit-overflow-scrolling:touch;padding-block:14px 12px;min-height:0}
+.view{display:flex;flex-direction:column;gap:14px;max-width:640px;margin:0 auto}
+
+.eyebrow{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.status{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.status b{color:var(--ink);font-family:var(--font-num);font-weight:500;font-variant-numeric:tabular-nums}
+
+.target{font-family:var(--font-num);font-size:21px;line-height:1.55;letter-spacing:.02em;word-break:break-word;min-height:3.2em}
+.target span{border-bottom:2px solid transparent}
+.target .done{color:var(--muted)}
+.target .cur{border-bottom-color:var(--accent);color:var(--ink);background:var(--accent-soft);border-radius:3px}
+.target .sp.cur{padding:0 .15em}
+.typed{font-family:var(--font-num);font-size:17px;min-height:1.6em;word-break:break-word;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.typed .ok{color:var(--good)} .typed .no{color:var(--bad);text-decoration:underline wavy}
+.typed .ph{color:var(--muted)}
+.hint{font-size:13px;color:var(--muted);margin:0}
+
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font-size:12.5px;padding:5px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--muted)}
+.chip b{font-family:var(--font-num);font-weight:700;color:var(--ink)}
+.chip.up b{color:var(--good)} .chip.down b{color:var(--bad)}
+
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{font:inherit;font-size:14px;font-weight:700;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+
+.freebox{font-family:var(--font-num);font-size:18px;min-height:6.5em;padding:10px 12px;background:var(--surface);border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;word-break:break-word}
+.caret{display:inline-block;width:2px;height:1.1em;vertical-align:-.15em;background:var(--accent);animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+@media (prefers-reduced-motion: reduce){.caret{animation:none}}
+
+/* results */
+.scoreboard{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.score{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}
+.score .n{font-family:var(--font-num);font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+.score .l{font-size:12px;color:var(--muted);line-height:1.3;margin-top:4px}
+.score.hero{border-color:var(--accent)}
+.verdict{font-size:15px;margin:0}
+.verdict b{font-weight:700}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.card h2{font-size:15px;margin:0;text-wrap:balance}
+.card p{margin:0;font-size:13.5px;color:var(--muted)}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:right;padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700}
+td{font-family:var(--font-num);font-variant-numeric:tabular-nums}
+svg text{font-family:var(--font-ui)}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.seg{display:flex;flex-direction:column;gap:6px}
+.seg label{display:flex;gap:8px;align-items:flex-start;font-size:14px}
+.seg input{margin-top:3px}
+.note{font-size:12.5px;color:var(--warn)}
+
+/* keyboard */
+#kbwrap{background:var(--kb-bg);padding-bottom:env(safe-area-inset-bottom, 0px)}
+#kb{position:relative;margin:0 auto;max-width:430px;touch-action:none;-webkit-user-select:none;user-select:none}
+.key{position:absolute;border-radius:5px;background:var(--key);color:var(--key-ink);box-shadow:0 1px 0 var(--key-edge);
+  display:flex;align-items:center;justify-content:center;font-family:var(--font-key);font-size:23px;pointer-events:none;transition:background .08s}
+.key.fn{background:var(--key-fn);font-size:15px}
+.key.space,.key.ret{font-size:15px}
+.key.hit{background:var(--key-hit)}
+#kbveil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:var(--muted);background:var(--kb-bg)}
+</style>
+
+<div id="app">
+  <header class="gutter">
+    <h1>Tap Keyboard Lab</h1>
+    <nav role="tablist" aria-label="Mode">
+      <button role="tab" id="tab-practice" aria-selected="true" data-view="practice">Practice</button>
+      <button role="tab" id="tab-free" aria-selected="false" data-view="free">Free type</button>
+      <button role="tab" id="tab-results" aria-selected="false" data-view="results">Results</button>
+    </nav>
+  </header>
+
+  <main class="gutter">
+    <section class="view" id="view-practice">
+      <div class="status"><span>Type the highlighted letter. Don't fix mistakes, just keep going.</span></div>
+      <div class="target" id="target" aria-live="polite"></div>
+      <div class="typed" id="typed"></div>
+      <div class="chips" id="pchips"></div>
+      <div class="row">
+        <button class="btn" id="skip">Skip this phrase</button>
+        <span class="hint" id="saveState"></span>
+      </div>
+    </section>
+
+    <section class="view" id="view-free" hidden>
+      <p class="hint">Type anything with the learned keyboard. It keeps learning here from the letters you fix with delete, and from letters it was very sure about once you finish a word.</p>
+      <div class="freebox" id="freebox"></div>
+      <div class="row"><button class="btn" id="clearFree">Clear</button><span class="hint">Lowercase letters and spaces only for now.</span></div>
+    </section>
+
+    <section class="view" id="view-results" hidden>
+      <div id="results"></div>
+    </section>
+  </main>
+
+  <div id="kbwrap"><div id="kb" aria-label="Keyboard"><div id="kbveil">Loading your tap history…</div></div></div>
+</div>
+
+<script>
+"use strict";
+/* ---------- data ---------- */
+// log P(next char | previous char) over "a-z + space", built from ~1.2M characters of English prose (tools/bigrams.py)
+const LOGP = [[-8.7,-3.64,-2.77,-3.46,-10.17,-5.3,-3.46,-9.66,-3.69,-5.71,-4.94,-2.24,-3.65,-1.82,-11.27,-3.69,-11.27,-2.32,-2.46,-1.88,-4.15,-3.95,-6.91,-5.48,-3.82,-7.9,-2.42],[-2.21,-6.51,-6.06,-7.45,-1.36,-7.7,-9.64,-8.95,-3.39,-2.67,-7.16,-2.13,-6.21,-9.64,-2.77,-5.53,-9.64,-2.72,-3.67,-4.88,-2.21,-7.56,-9.64,-9.64,-2.57,-9.64,-2.95],[-2.12,-7.66,-4.18,-7.72,-2.09,-10.49,-10.49,-1.96,-3.23,-7.92,-2.94,-3.23,-5.66,-10.49,-1.7,-8.54,-8.09,-3.2,-4.74,-1.84,-3.39,-10.49,-8.88,-10.49,-4.78,-9.39,-3.52],[-3.14,-7.0,-6.5,-3.91,-1.45,-6.73,-4.11,-9.37,-2.54,-7.58,-7.7,-4.63,-5.59,-6.86,-3.2,-9.08,-10.47,-5.38,-3.69,-7.25,-3.52,-6.44,-8.27,-10.47,-5.17,-10.47,-0.74],[-3.44,-5.55,-3.2,-2.63,-4.35,-3.99,-4.81,-6.48,-5.56,-7.64,-10.63,-3.81,-3.63,-2.48,-6.84,-4.04,-4.72,-2.18,-2.31,-3.25,-6.96,-4.43,-5.56,-3.73,-4.76,-11.04,-1.06],[-2.72,-10.06,-8.45,-10.06,-2.97,-3.71,-8.96,-10.06,-1.74,-10.06,-10.06,-4.28,-10.06,-7.76,-1.47,-7.86,-10.06,-2.97,-5.31,-3.78,-2.6,-10.06,-10.06,-10.06,-4.52,-10.06,-1.3],[-3.86,-7.39,-8.78,-9.88,-1.49,-7.48,-4.49,-3.48,-2.52,-9.88,-9.88,-3.27,-5.47,-3.83,-4.16,-7.68,-9.88,-3.84,-3.4,-4.49,-3.05,-8.78,-8.27,-9.88,-5.4,-7.93,-0.84],[-2.02,-7.8,-8.9,-10.51,-0.7,-8.9,-10.51,-9.82,-2.17,-10.51,-9.41,-6.82,-6.02,-6.22,-2.82,-9.12,-7.11,-4.14,-5.2,-4.53,-4.62,-10.51,-8.72,-10.51,-6.45,-9.41,-1.94],[-4.11,-4.2,-3.25,-3.49,-3.45,-3.02,-3.79,-10.1,-7.83,-11.2,-5.08,-2.7,-3.31,-1.36,-2.19,-4.14,-7.41,-3.51,-2.11,-2.19,-6.92,-4.0,-11.2,-5.53,-10.1,-5.12,-4.67],[-2.42,-8.21,-8.21,-8.21,-1.0,-8.21,-8.21,-8.21,-4.81,-8.21,-7.11,-8.21,-8.21,-8.21,-2.96,-7.11,-8.21,-8.21,-0.98,-8.21,-2.94,-3.17,-6.42,-8.21,-8.21,-8.21,-5.27],[-1.83,-5.71,-7.56,-6.58,-0.97,-7.56,-6.46,-8.66,-2.71,-8.66,-8.66,-5.22,-5.71,-3.96,-5.57,-6.58,-8.66,-7.05,-2.2,-5.95,-5.52,-8.66,-6.02,-8.66,-6.58,-8.66,-1.46],[-2.86,-5.79,-6.31,-3.52,-1.63,-5.91,-6.91,-10.67,-2.09,-10.67,-6.21,-2.02,-6.62,-6.78,-2.58,-5.05,-9.57,-6.35,-3.59,-3.24,-2.98,-4.52,-5.56,-10.67,-2.7,-10.67,-1.81],[-1.43,-3.59,-8.99,-6.48,-1.45,-7.45,-10.09,-8.48,-2.72,-8.15,-10.09,-4.92,-3.53,-5.5,-2.44,-2.11,-8.99,-8.99,-4.25,-8.48,-3.62,-4.38,-10.09,-10.09,-6.6,-10.09,-2.07],[-3.28,-9.57,-2.91,-2.23,-2.84,-4.22,-2.14,-7.59,-3.96,-6.57,-5.67,-4.67,-5.4,-5.14,-2.88,-4.36,-11.18,-7.68,-2.42,-2.25,-4.59,-4.66,-9.1,-10.49,-4.43,-10.08,-1.31],[-5.35,-3.78,-4.46,-3.19,-5.26,-2.85,-5.31,-9.03,-5.41,-5.67,-4.79,-3.43,-2.93,-1.62,-4.11,-3.14,-10.13,-1.73,-4.04,-3.23,-2.42,-4.2,-3.38,-6.8,-8.59,-8.39,-2.15],[-1.73,-8.35,-6.69,-5.35,-1.83,-7.41,-7.08,-5.06,-3.39,-10.3,-9.2,-2.25,-3.65,-5.04,-2.27,-2.86,-9.2,-2.08,-3.83,-2.41,-3.61,-7.53,-10.3,-10.3,-5.28,-10.3,-3.1],[-7.34,-7.34,-7.34,-7.34,-7.34,-7.34,-7.34,-7.34,-7.34,-7.34,-7.34,-3.61,-7.34,-7.34,-7.34,-7.34,-7.34,-7.34,-6.25,-7.34,-0.06,-7.34,-7.34,-7.34,-7.34,-7.34,-4.3],[-2.54,-6.7,-3.91,-4.05,-1.41,-5.39,-4.58,-7.81,-2.57,-10.01,-4.58,-4.18,-3.95,-3.23,-2.49,-6.35,-10.01,-3.46,-2.84,-3.04,-3.89,-5.76,-5.63,-9.32,-3.9,-11.11,-1.65],[-4.22,-9.83,-3.47,-7.58,-2.0,-5.96,-10.52,-4.03,-2.7,-9.13,-6.15,-4.83,-6.03,-6.08,-3.0,-3.82,-8.12,-8.58,-3.22,-2.22,-3.39,-5.36,-7.63,-6.15,-4.52,-11.21,-0.81],[-3.05,-9.05,-4.33,-7.35,-2.28,-7.16,-7.13,-1.35,-2.2,-8.61,-9.84,-5.24,-7.29,-7.3,-2.36,-5.86,-10.35,-3.26,-3.34,-4.07,-3.72,-10.75,-5.23,-10.35,-3.66,-10.35,-1.55],[-4.15,-3.87,-3.87,-4.24,-2.72,-6.04,-3.64,-9.31,-3.43,-10.41,-8.21,-2.18,-3.14,-2.29,-6.28,-3.07,-10.41,-1.72,-1.88,-2.42,-7.84,-9.31,-10.41,-7.32,-10.41,-9.31,-2.62],[-1.45,-9.35,-6.96,-9.35,-0.69,-9.35,-3.54,-9.35,-2.0,-9.35,-9.35,-8.26,-9.35,-6.65,-4.25,-9.35,-9.35,-8.66,-6.06,-6.52,-5.44,-9.35,-9.35,-9.35,-8.66,-9.35,-2.61],[-2.27,-8.14,-6.96,-7.73,-2.44,-9.52,-8.42,-1.79,-1.05,-9.52,-8.83,-6.06,-9.52,-3.54,-2.27,-8.42,-9.52,-3.74,-2.99,-7.58,-9.52,-9.52,-9.52,-9.52,-9.52,-9.52,-2.5],[-1.97,-8.31,-2.91,-6.7,-2.78,-7.21,-7.21,-6.37,-2.55,-8.31,-8.31,-6.7,-4.65,-8.31,-5.27,-1.42,-8.31,-8.31,-6.23,-1.86,-8.31,-8.31,-8.31,-8.31,-5.13,-8.31,-1.44],[-5.32,-6.01,-5.63,-9.03,-5.17,-5.82,-7.24,-9.73,-4.68,-9.73,-8.34,-4.23,-4.62,-3.57,-1.65,-2.72,-9.73,-5.24,-3.24,-4.88,-8.63,-5.92,-3.8,-9.73,-9.73,-6.4,-0.54],[-1.77,-6.55,-6.55,-6.55,-0.67,-6.55,-6.55,-5.45,-2.3,-6.55,-6.55,-5.16,-6.55,-5.45,-2.44,-6.55,-6.55,-6.55,-4.94,-6.55,-3.99,-6.55,-6.55,-6.55,-4.76,-6.55,-2.84],[-2.14,-3.24,-2.9,-3.43,-3.33,-3.03,-4.37,-4.42,-2.49,-4.74,-5.38,-3.98,-3.46,-3.53,-2.78,-3.1,-6.57,-3.19,-2.63,-1.95,-3.59,-4.02,-3.14,-7.08,-4.14,-7.23,-12.26]];
+const ALPHA = "abcdefghijklmnopqrstuvwxyz ";
+const LETTERS = "abcdefghijklmnopqrstuvwxyz";
+
+const PHRASES = [
+"the quick brown fox jumps over the lazy dog","i am writing on this phone right now","see you at the game tonight",
+"can you pick up some milk on the way home","my phone keeps typing the wrong letter","we should go out for dinner soon",
+"the meeting got moved to tomorrow morning","how was your weekend","i will be there in ten minutes",
+"do not forget to bring the charger","this keyboard is learning how i type","let me know when you get home",
+"the coffee shop opens at seven","our flight leaves on friday afternoon","thanks for the help with the move",
+"what time does the movie start","i left my keys on the kitchen counter","the dog wants to go outside again",
+"traffic on the bridge is really slow","send me the photos from the party","we need more paper towels",
+"the weather looks good for the beach","call me back when you have a minute","i think the store closes at nine",
+"the kids are already asleep","please review the draft before noon","it is going to rain all week",
+"my brother is coming over later","good morning how did you sleep","the package was left at the front door",
+"can we push lunch to one thirty","i forgot to reply to your text","the new phone has a better camera",
+"wow that was a close game","we are almost out of gas","the cat knocked the glass off the table",
+"remind me to call the doctor","the report is due on monday","you were right about the restaurant",
+"how much do the tickets cost","i love the sound of the ocean","the train was late again this morning",
+"bring a jacket it gets cold at night","the soup needs a little more salt","who is picking up the kids today",
+"i just got out of the meeting","the printer is jammed again","what do you want for your birthday",
+"the hotel room has a nice view","let us take the long way home","my back hurts from the new chair",
+"the wifi at the office is down","i ordered pizza for everyone","do you want to watch the game here",
+"the parking lot was totally full","our neighbors got a new puppy","i will finish the work tonight",
+"the lights went out during the storm","we should plan a trip this summer","the bank is closed on sunday",
+"make sure to lock the back door","i am running a few minutes late","the soccer practice got cancelled",
+"the doctor said everything looks good","could you water the plants for me","the old laptop is too slow now",
+"we booked the house by the lake","i owe you one for this","the band played our favorite song",
+"how long is the drive to the city","i found a cheaper flight online","your order will ship tomorrow",
+"the snow is supposed to start tonight","grab some onions and tomatoes too","the show starts at eight sharp",
+"i am so proud of you","the room is too warm to sleep","the score was tied at halftime",
+"don't worry about it at all","we moved the party to saturday","the boss wants an update by friday"
+].map(p => p.replace(/[^a-z ]/g, "").replace(/ +/g, " ").trim());
+
+/* ---------- keyboard geometry (iPhone-like, in CSS px ≈ points) ---------- */
+const geomCache = new Map();
+function geometry(Win){
+  const W = Math.round(Win);
+  if (geomCache.has(W)) return geomCache.get(W);
+  const side = 3, gap = 6, keyH = 42, rowGap = 12, top = 8;
+  const keyW = (W - 2*side - 9*gap) / 10, px = keyW + gap, py = keyH + rowGap;
+  const keys = [];
+  const add = (id, ch, kind, x, r, w, label) => {
+    const y = top + r*py;
+    keys.push({id, ch, kind, x, y, w, h:keyH, r, cx:x + w/2, cy:y + keyH/2, half:Math.max(0, (w - keyW)/2), label: label || ch});
+  };
+  [..."qwertyuiop"].forEach((c,i) => add(c, c, "letter", side + i*px, 0, keyW));
+  [..."asdfghjkl"].forEach((c,i) => add(c, c, "letter", side + px/2 + i*px, 1, keyW));
+  const fnW = keyW * 1.33;
+  add("shift", null, "fn", side, 2, fnW, "⇧");
+  [..."zxcvbnm"].forEach((c,i) => add(c, c, "letter", side + 1.5*px + i*px, 2, keyW));
+  add("del", null, "fn", W - side - fnW, 2, fnW, "⌫");
+  const f2 = keyW * 1.3, retW = keyW * 2.6;
+  add("123", null, "fn", side, 3, f2, "123");
+  add("emoji", null, "fn", side + f2 + gap, 3, f2, "☺");
+  const spX = side + 2*(f2 + gap), retX = W - side - retW;
+  add(" ", " ", "space", spX, 3, retX - gap - spX, "space");
+  add("ret", null, "fn", retX, 3, retW, "return");
+  const g = {W, keyW, px, py, keyH, rowGap, top, height: top + 4*keyH + 3*rowGap + 8, keys, byCh:{}};
+  for (const k of keys) if (k.ch) g.byCh[k.ch] = k;
+  geomCache.set(W, g);
+  return g;
+}
+// The standard keyboard: each key owns its rectangle plus half the gap around it.
+function standardHit(g, x, y){
+  const r = Math.max(0, Math.min(3, Math.floor((y - g.top + g.rowGap/2) / g.py)));
+  let best = null, bd = Infinity;
+  for (const k of g.keys){ if (k.r !== r) continue; const d = Math.max(0, Math.abs(x - k.cx) - k.w/2); if (d < bd){ bd = d; best = k; } }
+  return best;
+}
+// Offset of a tap from a key's centre. Wide keys (space, return) measure x from their centre *line*.
+function offsetTo(k, x, y){ const ax = x - k.cx; return [Math.sign(ax) * Math.max(0, Math.abs(ax) - k.half), y - k.cy]; }
+
+/* ---------- the learning model ---------- */
+// Each key keeps a recency-weighted average of where you actually hit it. Old taps fade:
+// a key's estimate is mostly its last ~25-30 taps, so the keyboard follows you as your habits change.
+const DECAY_KEY = 0.96, DECAY_SPREAD = 0.995, N0 = 3, NG = 10, LMW = 0.7;
+class Model{
+  constructor(){ this.k = {}; for (const c of ALPHA) this.k[c] = {w:0, sx:0, sy:0}; this.g = {w:0, rxx:0, ryy:0}; }
+  params(g){
+    const dvx = (0.3*g.px)**2, dvy = (0.3*g.py)**2;
+    const vx = Math.max((0.15*g.px)**2, (this.g.rxx + NG*dvx) / (this.g.w + NG));
+    const vy = Math.max((0.15*g.py)**2, (this.g.ryy + NG*dvy) / (this.g.w + NG));
+    const out = {};
+    for (const c of ALPHA){
+      const kc = g.byCh[c], s = this.k[c];
+      // Keys with few taps borrow the drift of nearby keys (taps drift similarly in one area of the keyboard).
+      let nx = 0, ny = 0, nw = 0;
+      if (c !== " ") for (const d of LETTERS){
+        if (d === c) continue; const o = this.k[d]; if (!o.w) continue;
+        const kd = g.byCh[d], ux = (kd.cx - kc.cx)/(1.5*g.px), uy = (kd.cy - kc.cy)/g.py;
+        const K = Math.exp(-(ux*ux + uy*uy)/2); nx += K*o.sx; ny += K*o.sy; nw += K*o.w;
+      }
+      const bx = nw ? nx/(nw + 2) : 0, by = nw ? ny/(nw + 2) : 0;
+      out[c] = {mx:(s.sx + N0*bx)/(s.w + N0), my:(s.sy + N0*by)/(s.w + N0), vx, vy, n:s.w};
+    }
+    out._fn = {mx:0, my:0, vx, vy, n:0};
+    return out;
+  }
+  learn(c, dx, dy, P){
+    const s = this.k[c]; s.w = s.w*DECAY_KEY + 1; s.sx = s.sx*DECAY_KEY + dx; s.sy = s.sy*DECAY_KEY + dy;
+    const q = P[c], G = this.g;
+    G.w = G.w*DECAY_SPREAD + 1; G.rxx = G.rxx*DECAY_SPREAD + (dx - q.mx)**2; G.ryy = G.ryy*DECAY_SPREAD + (dy - q.my)**2;
+  }
+}
+function lp(prev, ch){ const a = ALPHA.indexOf(prev), b = ALPHA.indexOf(ch); return (a < 0 || b < 0) ? Math.log(1/27) : LOGP[a][b]; }
+// Pick the key whose learned zone best explains the tap; optionally weigh in which letter usually comes next.
+function decode(g, P, x, y, prev, useLM){
+  let best = null, bs = -Infinity; const sc = [];
+  for (const k of g.keys){
+    const q = k.ch != null ? P[k.ch] : P._fn;
+    const [dx, dy] = offsetTo(k, x, y);
+    let s = -((dx - q.mx)**2/(2*q.vx) + (dy - q.my)**2/(2*q.vy));
+    if (useLM) s += LMW * (k.ch != null ? lp(prev, k.ch) : Math.log(0.02));
+    sc.push(s); if (s > bs){ bs = s; best = k; }
+  }
+  let z = 0; for (const s of sc) z += Math.exp(s - bs);
+  return {key:best, post:1/z};
+}
+
+/* ---------- state ---------- */
+const now = new Date();
+const SESSION = now.getFullYear() + String(now.getMonth()+1).padStart(2,"0") + String(now.getDate()).padStart(2,"0") + "-" +
+  String(now.getHours()).padStart(2,"0") + String(now.getMinutes()).padStart(2,"0") + String(now.getSeconds()).padStart(2,"0") + "-" + Math.random().toString(36).slice(2,6);
+const S = { model:new Model(), scored:[], prevCtx:" ", learnedFree:0, loaded:false, view:"practice", decoder:"full", warn:"" };
+try { const d = localStorage.getItem("tapkb-decoder"); if (d === "std" || d === "full" || d === "zones") S.decoder = d; } catch(e){}
+
+// Every tap goes through here, live or when replaying saved history, so both give identical results.
+// Practice taps are judged BEFORE the keyboard learns from them: the score is always on taps it hasn't seen yet.
+function processTap(t){
+  const g = geometry(t.w);
+  const P = S.model.params(g);
+  if (t.m === "p"){
+    if (t.b) S.prevCtx = " ";
+    const ik = g.byCh[t.k]; if (!ik) return null;
+    const std = standardHit(g, t.x, t.y);
+    const zones = decode(g, P, t.x, t.y, null, false);
+    const full = decode(g, P, t.x, t.y, S.prevCtx, true);
+    const [dx, dy] = offsetTo(ik, t.x, t.y);
+    const far = Math.hypot(dx/g.px, dy/g.py) > 2.2;  // clearly aiming somewhere else (lost your place): ignored
+    const rec = {t:t.t, s:t.s, std:std.ch === t.k, zones:zones.key.ch === t.k, full:full.key.ch === t.k, far,
+                 keys:{std, zones:zones.key, full:full.key}};
+    if (!far){ S.scored.push({t:t.t, s:t.s, k:t.k, std:rec.std, zones:rec.zones, full:rec.full}); S.model.learn(t.k, dx, dy, P); }
+    S.prevCtx = full.key.ch != null ? full.key.ch : " ";
+    return rec;
+  }
+  if (t.m === "f" && t.k){
+    const ik = g.byCh[t.k]; if (!ik) return null;
+    const [dx, dy] = offsetTo(ik, t.x, t.y);
+    if (Math.hypot(dx/g.px, dy/g.py) <= 2.2){ S.model.learn(t.k, dx, dy, P); S.learnedFree++; }
+  }
+  return null;
+}
+
+/* ---------- saving ---------- */
+// Taps are saved in batches (one record per ~300 taps) so Claude can read them back and check the analysis.
+let db = null, batchNo = 0, batch = [], dirty = false, writing = Promise.resolve(), savedCount = 0;
+function queueTap(t){ batch.push(t); dirty = true; }
+function flush(){
+  if (!dirty) return;
+  dirty = false;
+  const id = SESSION + "-" + batchNo;
+  const body = { session:SESSION, batch:batchNo, v:1, taps: batch.map(t => [t.t, t.k || "", t.x, t.y, t.w, t.m, t.b || 0]) };
+  const n = batch.length;
+  if (batch.length >= 300){ batchNo++; batch = []; }
+  writing = writing.then(async () => {
+    if (db){ await db.collection("taps").doc(id).set(body); }
+    else { const st = loadLocal(); st[id] = body; localStorage.setItem("tapkb-local", JSON.stringify(st)); }
+    savedCount = Math.max(savedCount, n);
+    setSave(db ? "Saved to your account" : "Saved on this device only");
+  }).catch(e => {
+    setSave(e && e.code === "quota_exceeded" ? "Storage is full, so new taps aren't being saved" : "Couldn't save just now; will retry with the next phrase");
+    dirty = true;
+  });
+}
+function loadLocal(){ try { return JSON.parse(localStorage.getItem("tapkb-local") || "{}") || {}; } catch(e){ return {}; } }
+function setSave(msg){ const el = document.getElementById("saveState"); if (el) el.textContent = msg; }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
+
+/* ---------- keyboard UI ---------- */
+const kb = document.getElementById("kb");
+let G = null; const keyEls = {};
+function layoutKeyboard(){
+  const avail = kb.parentElement.clientWidth;
+  if (avail < 200) return;
+  const W = Math.min(430, avail);
+  G = geometry(W);
+  kb.style.width = W + "px"; kb.style.height = G.height + "px";
+  for (const k of G.keys){
+    let el = keyEls[k.id];
+    if (!el){ el = document.createElement("div"); el.className = "key" + (k.kind === "fn" ? " fn" : "") + (k.id === " " ? " space" : "") + (k.id === "ret" ? " ret" : ""); el.textContent = k.label; kb.appendChild(el); keyEls[k.id] = el; }
+    Object.assign(el.style, {left:k.x + "px", top:k.y + "px", width:k.w + "px", height:k.h + "px"});
+  }
+}
+function flashKey(k){ const el = k && keyEls[k.id]; if (!el) return; el.classList.add("hit"); setTimeout(() => el.classList.remove("hit"), 110); }
+kb.addEventListener("pointerdown", ev => {
+  ev.preventDefault();
+  if (!S.loaded || !G) return;
+  const r = kb.getBoundingClientRect();
+  const x = Math.round((ev.clientX - r.left)*10)/10, y = Math.round((ev.clientY - r.top)*10)/10;
+  if (S.view === "practice") practiceTap(x, y);
+  else if (S.view === "free") freeTap(x, y);
+}, {passive:false});
+kb.addEventListener("touchstart", ev => ev.preventDefault(), {passive:false});
+window.addEventListener("resize", () => { layoutKeyboard(); if (S.view === "results") renderResults(); });
+
+/* ---------- practice ---------- */
+const P = { phrase:"", pos:0, out:[], recent:[] };
+function nextPhrase(){
+  let p; let tries = 0;
+  do { p = PHRASES[Math.floor(Math.random()*PHRASES.length)]; } while (P.recent.includes(p) && ++tries < 50);
+  P.recent.push(p); if (P.recent.length > 25) P.recent.shift();
+  P.phrase = p; P.pos = 0; P.out = [];
+  renderPractice();
+}
+function shown(rec){ return rec.keys[S.decoder === "std" ? "std" : S.decoder === "zones" ? "zones" : "full"]; }
+function practiceTap(x, y){
+  if (P.pos >= P.phrase.length) return;
+  const t = {t:Date.now(), s:SESSION, m:"p", k:P.phrase[P.pos], x, y, w:G.W, b:P.pos === 0 ? 1 : 0};
+  const rec = processTap(t);
+  queueTap(t);
+  const k = rec ? shown(rec) : null;
+  flashKey(k);
+  P.out.push({ch: k && k.ch != null ? k.ch : null, ok: k && k.ch === t.k, far: rec && rec.far});
+  P.pos++;
+  if (P.pos >= P.phrase.length){ flush(); renderPracticeOut(); setTimeout(nextPhrase, 350); }
+  else renderPractice();
+}
+function renderPractice(){
+  const tg = document.getElementById("target"); tg.textContent = "";
+  [...P.phrase].forEach((c, i) => {
+    const s = document.createElement("span");
+    s.textContent = c === " " ? " " : c;
+    if (c === " ") s.className = "sp";
+    if (i < P.pos) s.classList.add("done"); else if (i === P.pos) s.classList.add("cur");
+    tg.appendChild(s);
+  });
+  renderPracticeOut();
+  renderChips(document.getElementById("pchips"));
+}
+function renderPracticeOut(){
+  const ty = document.getElementById("typed"); ty.textContent = "";
+  if (!P.out.length){ const s = document.createElement("span"); s.className = "ph"; s.textContent = "What the keyboard typed shows up here"; ty.appendChild(s); return; }
+  for (const o of P.out){
+    const s = document.createElement("span");
+    s.textContent = o.ch == null ? "□" : (o.ch === " " ? " " : o.ch);
+    s.className = o.ok ? "ok" : "no";
+    ty.appendChild(s);
+  }
+}
+document.getElementById("skip").addEventListener("click", () => { flush(); nextPhrase(); });
+
+/* ---------- stats ---------- */
+const pct = (arr, f) => arr.length ? 100*arr.filter(r => r[f]).length/arr.length : NaN;
+const fmt = v => isNaN(v) ? "–" : v.toFixed(1) + "%";
+function renderChips(el){
+  el.textContent = "";
+  const last = S.scored.slice(-200);
+  const add = (label, val, cls) => { const c = document.createElement("span"); c.className = "chip" + (cls ? " " + cls : ""); c.append(label + " "); const b = document.createElement("b"); b.textContent = val; c.appendChild(b); el.appendChild(c); };
+  add("Taps measured", String(S.scored.length));
+  if (last.length >= 20){
+    const a = pct(last, "std"), b = pct(last, "zones");
+    add("Last " + last.length + ": standard", fmt(a));
+    add("learned zones", fmt(b), b > a ? "up" : b < a ? "down" : "");
+  } else add("Comparison starts after", "20 taps");
+}
+
+/* ---------- free typing ---------- */
+const F = { buf:[], deleted:null };
+function freeTap(x, y){
+  const P2 = S.model.params(G);
+  const prev = F.buf.length ? F.buf[F.buf.length-1].ch : " ";
+  const k = S.decoder === "std" ? standardHit(G, x, y) : decode(G, P2, x, y, prev, S.decoder === "full").key;
+  const post = S.decoder === "std" ? 0 : decode(G, P2, x, y, prev, S.decoder === "full").post;
+  const tap = {t:Date.now(), x, y, w:G.W};
+  flashKey(k);
+  if (k.id === "del"){
+    const e = F.buf.pop();
+    if (e) F.deleted = {...e, pos:F.buf.length};
+  } else if (k.ch != null){
+    // Deleted a letter and typed a different one in the same spot: that's a correction, so learn from it.
+    if (F.deleted && F.deleted.pos === F.buf.length && F.deleted.ch !== k.ch) learnFree(F.deleted.tap, k.ch);
+    F.deleted = null;
+    F.buf.push({ch:k.ch, tap, post, learned:false});
+    if (k.ch === " "){
+      // Word finished: learn from the letters the keyboard was very sure about and that you kept.
+      for (let i = F.buf.length - 2; i >= 0 && F.buf[i].ch !== " "; i--){
+        const e = F.buf[i]; if (!e.learned && e.post >= 0.9){ e.learned = true; learnFree(e.tap, e.ch); }
+      }
+      if (batch.length >= 40) flush();
+    }
+  }
+  renderFree();
+}
+function learnFree(tap, ch){ const t = {t:tap.t, s:SESSION, m:"f", k:ch, x:tap.x, y:tap.y, w:tap.w}; processTap(t); queueTap(t); }
+function renderFree(){
+  const fb = document.getElementById("freebox"); fb.textContent = F.buf.map(e => e.ch).join("");
+  const c = document.createElement("span"); c.className = "caret"; fb.appendChild(c);
+}
+document.getElementById("clearFree").addEventListener("click", () => { flush(); F.buf = []; F.deleted = null; renderFree(); });
+
+/* ---------- results ---------- */
+function el(tag, attrs, ...kids){ const e = document.createElement(tag); if (attrs) for (const [k,v] of Object.entries(attrs)) (k === "class" ? e.className = v : e.setAttribute(k, v)); for (const k of kids) e.append(k); return e; }
+const SVGNS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs){ const e = document.createElementNS(SVGNS, tag); for (const [k,v] of Object.entries(attrs)) e.setAttribute(k, v); return e; }
+function cssVar(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+function renderResults(){
+  const root = document.getElementById("results"); root.textContent = "";
+  const all = S.scored, last = all.slice(-200);
+  if (all.length < 20){
+    root.append(el("div", {class:"card"}, el("h2", null, "Nothing to compare yet"),
+      el("p", null, "Type at least 20 letters in Practice. Every tap is scored three ways: by a standard keyboard, by your learned key zones, and by learned zones plus letter prediction. The keyboard is always judged on a tap before it learns from that tap.")));
+    root.append(settingsCard());
+    return;
+  }
+  const a = pct(last,"std"), b = pct(last,"zones"), c = pct(last,"full");
+  root.append(el("div", {class:"eyebrow"}, "Your last " + last.length + " taps"));
+  const sb = el("div", {class:"scoreboard"});
+  const tile = (n, l, hero) => el("div", {class:"score" + (hero ? " hero" : "")}, el("div", {class:"n"}, fmt(n)), el("div", {class:"l"}, l));
+  sb.append(tile(a, "Standard keyboard"), tile(b, "Learned key zones", true), tile(c, "Zones plus letter prediction"));
+  root.append(sb);
+
+  const fixed = last.filter(r => !r.std && r.zones).length, broke = last.filter(r => r.std && !r.zones).length;
+  const v = el("p", {class:"verdict"});
+  const diff = b - a;
+  const lead = Math.abs(diff) < 0.5 ? "Learned zones are about even with the standard keyboard so far. " :
+    diff > 0 ? "Learned zones are helping: " + diff.toFixed(1) + " points more accurate. " : "Learned zones are hurting right now: " + (-diff).toFixed(1) + " points less accurate. ";
+  v.append(lead, "Out of these taps they ", el("b", null, "fixed " + fixed), " the standard keyboard got wrong and ", el("b", null, "broke " + broke), " it got right.");
+  root.append(v);
+  if (last.length < 150) root.append(el("p", {class:"hint"}, "A couple hundred taps are needed before a difference of a few points means much."));
+
+  root.append(trendCard(all));
+  root.append(sessionsCard(all));
+  root.append(keymapCard());
+  root.append(settingsCard());
+  root.append(el("p", {class:"hint"}, "How it's measured: before learning from a tap, the keyboard records which key each method would have typed. So every number above is on taps the keyboard hadn't learned from yet. Taps far from the intended key (you lost your place) are left out of both scoring and learning."));
+}
+function trendCard(all){
+  const card = el("div", {class:"card"}, el("h2", null, "Accuracy over time"),
+    el("p", null, "Each point is a block of 50 taps. If your habits change, the learned line should dip briefly and then recover as the keyboard catches up."));
+  const blocks = [];
+  for (let i = 0; i + 50 <= all.length; i += 50){ const s = all.slice(i, i + 50); blocks.push({std:pct(s,"std"), zones:pct(s,"zones")}); }
+  if (blocks.length < 2){ card.append(el("p", null, "Shows up after 100 taps.")); return card; }
+  const Wv = 600, Hv = 200, L = 40, R = 12, T = 12, B = 26;
+  const vals = blocks.flatMap(x => [x.std, x.zones]);
+  let lo = Math.floor(Math.min(...vals)/5)*5, hi = Math.min(100, Math.ceil(Math.max(...vals)/5)*5); if (hi - lo < 10) lo = Math.max(0, hi - 10);
+  const X = i => L + (Wv - L - R) * (blocks.length === 1 ? 0.5 : i/(blocks.length - 1));
+  const Y = v => T + (Hv - T - B) * (1 - (v - lo)/(hi - lo));
+  const s = svg("svg", {viewBox:`0 0 ${Wv} ${Hv}`, width:"100%", role:"img", "aria-label":"Accuracy per 50-tap block, standard versus learned"});
+  const muted = cssVar("--muted"), line = cssVar("--line");
+  for (let v = lo; v <= hi; v += (hi - lo) > 20 ? 10 : 5){
+    s.append(svg("line", {x1:L, x2:Wv - R, y1:Y(v), y2:Y(v), stroke:line, "stroke-width":1}));
+    const tx = svg("text", {x:L - 6, y:Y(v) + 4, "text-anchor":"end", "font-size":11, fill:muted}); tx.textContent = v + "%"; s.append(tx);
+  }
+  const xl = svg("text", {x:Wv - R, y:Hv - 6, "text-anchor":"end", "font-size":11, fill:muted}); xl.textContent = (blocks.length*50) + " taps"; s.append(xl);
+  const x0 = svg("text", {x:L, y:Hv - 6, "font-size":11, fill:muted}); x0.textContent = "first taps"; s.append(x0);
+  const series = [["std", cssVar("--muted"), "4 4"], ["zones", cssVar("--accent"), ""]];
+  for (const [f, col, dash] of series){
+    const d = blocks.map((bk, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(bk[f]).toFixed(1)).join(" ");
+    s.append(svg("path", {d, fill:"none", stroke:col, "stroke-width":2.5, "stroke-dasharray":dash, "stroke-linejoin":"round"}));
+    const li = blocks.length - 1;
+    s.append(svg("circle", {cx:X(li), cy:Y(blocks[li][f]), r:4, fill:col}));
+  }
+  const wrap = el("div", {class:"tablewrap"}); wrap.append(s); card.append(wrap);
+  const lg = el("div", {class:"legend"});
+  const sw = (col, label, dashed) => { const i = document.createElement("i"); i.style.background = dashed ? `repeating-linear-gradient(90deg, ${col} 0 4px, transparent 4px 7px)` : col; return el("span", null, i, label); };
+  lg.append(sw(cssVar("--muted"), "Standard keyboard", true), sw(cssVar("--accent"), "Learned key zones"));
+  card.append(lg);
+  return card;
+}
+function sessionLabel(s){ const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(s); if (!m) return s; const d = new Date(+m[1], +m[2]-1, +m[3], +m[4], +m[5]); return d.toLocaleDateString(undefined, {month:"short", day:"numeric"}) + " " + d.toLocaleTimeString(undefined, {hour:"numeric", minute:"2-digit"}); }
+function sessionsCard(all){
+  const card = el("div", {class:"card"}, el("h2", null, "By session"));
+  const by = new Map(); for (const r of all){ if (!by.has(r.s)) by.set(r.s, []); by.get(r.s).push(r); }
+  const t = el("table"); t.append(el("thead", null, el("tr", null, el("th", null, "Session"), el("th", null, "Taps"), el("th", null, "Standard"), el("th", null, "Learned"), el("th", null, "+ prediction"))));
+  const tb = el("tbody");
+  for (const [s, rs] of [...by.entries()].reverse()) tb.append(el("tr", null, el("td", null, sessionLabel(s) + (s === SESSION ? " (now)" : "")), el("td", null, String(rs.length)), el("td", null, fmt(pct(rs,"std"))), el("td", null, fmt(pct(rs,"zones"))), el("td", null, fmt(pct(rs,"full")))));
+  t.append(tb);
+  const w = el("div", {class:"tablewrap"}); w.append(t); card.append(w);
+  return card;
+}
+function keymapCard(){
+  const g = G, Pm = S.model.params(g);
+  const card = el("div", {class:"card"}, el("h2", null, "Where you actually hit each key"),
+    el("p", null, "Dots show where the keyboard now expects your finger on each key, drawn at real size. The line starts at the key's centre."));
+  const s = svg("svg", {viewBox:`0 0 ${g.W} ${g.height}`, width:"100%", role:"img", "aria-label":"Learned tap centres per key"});
+  const keyCol = cssVar("--key"), edge = cssVar("--line"), acc = cssVar("--accent"), ink = cssVar("--muted");
+  s.append(svg("rect", {x:0, y:0, width:g.W, height:g.height, fill:cssVar("--kb-bg"), rx:6}));
+  for (const k of g.keys){
+    s.append(svg("rect", {x:k.x, y:k.y, width:k.w, height:k.h, rx:4, fill:keyCol, stroke:edge}));
+    if (!k.ch) continue;
+    const tx = svg("text", {x:k.cx, y:k.y + 13, "text-anchor":"middle", "font-size":11, fill:ink}); tx.textContent = k.ch === " " ? "space" : k.ch; s.append(tx);
+    const q = Pm[k.ch], ex = k.cx + q.mx, ey = k.cy + q.my;
+    s.append(svg("line", {x1:k.cx, y1:k.cy, x2:ex, y2:ey, stroke:acc, "stroke-width":1.5}));
+    s.append(svg("circle", {cx:ex, cy:ey, r:3.5, fill:acc, opacity: Math.min(1, 0.35 + q.n/15)}));
+  }
+  card.append(s);
+  const rows = LETTERS.split("").map(c => ({c, q:Pm[c]})).filter(r => r.q.n >= 3).sort((p, q) => Math.hypot(q.q.mx, q.q.my) - Math.hypot(p.q.mx, p.q.my)).slice(0, 5);
+  if (rows.length){
+    const desc = r => { const parts = []; if (Math.abs(r.q.my) >= 1) parts.push(Math.abs(r.q.my).toFixed(0) + " pt " + (r.q.my > 0 ? "low" : "high")); if (Math.abs(r.q.mx) >= 1) parts.push(Math.abs(r.q.mx).toFixed(0) + " pt " + (r.q.mx > 0 ? "right" : "left")); return r.c + ": " + (parts.join(", ") || "on target"); };
+    card.append(el("p", null, "Biggest shifts: " + rows.map(desc).join(" · ")));
+  }
+  return card;
+}
+function settingsCard(){
+  const card = el("div", {class:"card"}, el("h2", null, "What the keyboard types"),
+    el("p", null, "All three are always scored in the background. This only changes what you see while typing."));
+  const seg = el("div", {class:"seg", role:"radiogroup"});
+  for (const [val, label] of [["full","Learned zones plus letter prediction"],["zones","Learned zones only"],["std","Standard keyboard"]]){
+    const id = "dec-" + val;
+    const inp = el("input", {type:"radio", name:"decoder", id, value:val}); if (S.decoder === val) inp.checked = true;
+    inp.addEventListener("change", () => { S.decoder = val; try { localStorage.setItem("tapkb-decoder", val); } catch(e){} });
+    const lab = el("label", {for:id}, inp, label); seg.append(lab);
+  }
+  card.append(seg);
+  if (S.warn) card.append(el("p", {class:"note"}, S.warn));
+  card.append(el("p", null, "Practice taps saved: " + S.scored.length + " scored. Free-typing taps learned from: " + S.learnedFree + "."));
+  return card;
+}
+
+/* ---------- tabs ---------- */
+function show(view){
+  S.view = view;
+  for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", String(b.dataset.view === view));
+  for (const v of ["practice","free","results"]) document.getElementById("view-" + v).hidden = v !== view;
+  document.getElementById("kbwrap").hidden = view === "results";
+  if (view === "results"){ flush(); renderResults(); }
+  if (view === "practice") renderPractice();
+  if (view === "free") renderFree();
+}
+for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => show(b.dataset.view));
+
+/* ---------- boot ---------- */
+async function boot(){
+  layoutKeyboard(); nextPhrase(); renderFree();
+  let docs = [];
+  try {
+    db = (window.claude && window.claude.use) ? await window.claude.use("db") : null;
+  } catch(e){ db = null; }
+  if (db){
+    try {
+      const snap = await Promise.race([db.collection("taps").get(), new Promise((_, rej) => setTimeout(() => rej({code:"timeout"}), 10000))]);
+      docs = snap.docs.map(d => d.data());
+    } catch(e){
+      S.warn = e && e.code === "timeout" ? "Your saved taps didn't load in time, so this visit starts from scratch. New taps still save." : "Your saved taps couldn't be loaded, so this visit starts from scratch.";
+    }
+  } else {
+    docs = Object.values(loadLocal());
+    S.warn = "This view isn't connected to your account, so taps are saved on this device only.";
+  }
+  const taps = [];
+  for (const d of docs) for (const a of (d.taps || [])) taps.push({t:a[0], k:a[1], x:a[2], y:a[3], w:a[4], m:a[5], b:a[6], s:d.session});
+  taps.sort((p, q) => p.t - q.t);
+  for (const t of taps) processTap(t);
+  S.prevCtx = " ";
+  S.loaded = true;
+  document.getElementById("kbveil").remove();
+  setSave(taps.length ? "Loaded " + taps.length + " saved taps" : (db ? "Taps save to your account" : "Taps save on this device"));
+  renderPractice();
+}
+boot();
+</script>
