@@ -26,7 +26,8 @@
 html,body{height:100%}
 body{background:var(--bg);color:var(--ink);font-family:var(--font-ui);font-size:15px;line-height:1.45;overflow:hidden;
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
-#app{height:100%;display:grid;grid-template-rows:auto 1fr auto}
+#app{height:100%;display:grid;grid-template-rows:auto 1fr auto;grid-template-columns:minmax(0,1fr);overflow:hidden}
+#app > *{min-width:0}
 .gutter{padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}
 
 header{padding-block:10px 8px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);background:var(--surface)}
@@ -102,7 +103,7 @@ svg text{font-family:var(--font-ui)}
 .note{font-size:12.5px;color:var(--warn)}
 
 /* keyboard */
-#kbwrap{background:var(--kb-bg);padding-bottom:env(safe-area-inset-bottom, 0px)}
+#kbwrap{background:var(--kb-bg);padding-bottom:env(safe-area-inset-bottom, 0px);min-width:0;overflow:hidden}
 #kb{position:relative;margin:0 auto;max-width:430px;touch-action:none;-webkit-user-select:none;user-select:none}
 .key{position:absolute;border-radius:5px;background:var(--key);color:var(--key-ink);box-shadow:0 1px 0 var(--key-edge);
   display:flex;align-items:center;justify-content:center;font-family:var(--font-key);font-size:23px;pointer-events:none;transition:background .08s}
@@ -401,7 +402,8 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 const kb = document.getElementById("kb");
 let G = null; const keyEls = {};
 function layoutKeyboard(){
-  const avail = kb.parentElement.clientWidth;
+  // Never wider than the screen itself, even if something on the page tries to stretch it.
+  const avail = Math.min(kb.parentElement.clientWidth, document.documentElement.clientWidth || Infinity, window.innerWidth || Infinity);
   if (avail < 200) return;
   const W = Math.min(430, avail);
   G = geometry(W);
