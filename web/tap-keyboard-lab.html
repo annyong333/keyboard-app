@@ -46,11 +46,13 @@ main{overflow-y:auto;-webkit-overflow-scrolling:touch;padding-block:14px 12px;mi
 .target{font-family:var(--font-num);font-size:21px;line-height:1.55;letter-spacing:.02em;word-break:break-word;min-height:3.2em}
 .target span{border-bottom:2px solid transparent}
 .target .done{color:var(--muted)}
+.target .skipped{color:var(--bad);text-decoration:line-through;opacity:.7}
 .target .cur{border-bottom-color:var(--accent);color:var(--ink);background:var(--accent-soft);border-radius:3px}
 .target .sp.cur{padding:0 .15em}
 .typed{font-family:var(--font-num);font-size:17px;min-height:1.6em;word-break:break-word;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
 .typed .ok{color:var(--good)} .typed .no{color:var(--bad);text-decoration:underline wavy}
 .typed .ph{color:var(--muted)}
+.typed .extra{color:var(--muted);text-decoration:line-through}
 .hint{font-size:13px;color:var(--muted);margin:0}
 
 .chips{display:flex;flex-wrap:wrap;gap:8px}
@@ -115,12 +117,12 @@ svg text{font-family:var(--font-ui)}
 
   <main class="gutter">
     <section class="view" id="view-practice">
-      <div class="status"><span>Type the highlighted letter. Don't fix mistakes, just keep going.</span></div>
+      <div class="status"><span>Type the phrase. Backspace works if you want to retry a letter, and if you skip one the highlight jumps ahead with you.</span></div>
       <div class="target" id="target" aria-live="polite"></div>
       <div class="typed" id="typed"></div>
       <div class="chips" id="pchips"></div>
       <div class="row">
-        <button class="btn" id="skip">Skip this phrase</button>
+        <button class="btn" id="skip">Next phrase</button>
         <span class="hint" id="saveState"></span>
       </div>
     </section>
@@ -267,7 +269,7 @@ function decode(g, P, x, y, prev, useLM){
 const now = new Date();
 const SESSION = now.getFullYear() + String(now.getMonth()+1).padStart(2,"0") + String(now.getDate()).padStart(2,"0") + "-" +
   String(now.getHours()).padStart(2,"0") + String(now.getMinutes()).padStart(2,"0") + String(now.getSeconds()).padStart(2,"0") + "-" + Math.random().toString(36).slice(2,6);
-const S = { model:new Model(), scored:[], prevCtx:" ", learnedFree:0, loaded:false, view:"practice", decoder:"full", warn:"" };
+const S = { model:new Model(), scored:[], learnedFree:0, stats:{phrases:0, backspaces:0, retries:0, extra:0, skipped:0}, loaded:false, view:"practice", decoder:"full", warn:"" };
 try { const d = localStorage.getItem("tapkb-decoder"); if (d === "std" || d === "full" || d === "zones") S.decoder = d; } catch(e){}
 
 // Every tap goes through here, live or when replaying saved history, so both give identical results.
@@ -276,17 +278,15 @@ function processTap(t){
   const g = geometry(t.w);
   const P = S.model.params(g);
   if (t.m === "p"){
-    if (t.b) S.prevCtx = " ";
     const ik = g.byCh[t.k]; if (!ik) return null;
     const std = standardHit(g, t.x, t.y);
     const zones = decode(g, P, t.x, t.y, null, false);
-    const full = decode(g, P, t.x, t.y, S.prevCtx, true);
+    const full = decode(g, P, t.x, t.y, t.prev != null ? t.prev : " ", true);
     const [dx, dy] = offsetTo(ik, t.x, t.y);
     const far = Math.hypot(dx/g.px, dy/g.py) > 2.2;  // clearly aiming somewhere else (lost your place): ignored
     const rec = {t:t.t, s:t.s, std:std.ch === t.k, zones:zones.key.ch === t.k, full:full.key.ch === t.k, far,
                  keys:{std, zones:zones.key, full:full.key}};
-    if (!far){ S.scored.push({t:t.t, s:t.s, k:t.k, std:rec.std, zones:rec.zones, full:rec.full}); S.model.learn(t.k, dx, dy, P); }
-    S.prevCtx = full.key.ch != null ? full.key.ch : " ";
+    if (!far){ S.scored.push({t:t.t, s:t.s, k:t.k, std:rec.std, zones:rec.zones, full:rec.full, retry:!!t.retry}); S.model.learn(t.k, dx, dy, P); }
     return rec;
   }
   if (t.m === "f" && t.k){
@@ -297,21 +297,88 @@ function processTap(t){
   return null;
 }
 
+/* ---------- lining taps up with the phrase ---------- */
+// 1) Backspace works like a real keyboard: it removes your last tap and your next tap is the retry.
+//    The removed tap is kept as an earlier attempt at the same letter (a real miss worth learning from).
+function rebuild(raw){
+  const kept = [], popped = {};
+  for (const t of raw){
+    if (standardHit(geometry(t.w), t.x, t.y).id === "del"){
+      const k = kept.pop();
+      if (k) (popped[kept.length] = popped[kept.length] || []).push(k.tap, ...k.earlier);
+      continue;
+    }
+    const slot = kept.length;
+    kept.push({tap:t, earlier:popped[slot] || []}); delete popped[slot];
+  }
+  return kept;
+}
+// 2) Work out which letter each remaining tap was aimed at, allowing skipped letters and stray extra taps.
+//    Uses plain key positions (nothing learned), so the lining-up can't favour the learned keyboard.
+const SKIP_COST = [0, 4, 9, 15], EXTRA_COST = 7;
+function fitCost(g, ch, x, y){ const [dx, dy] = offsetTo(g.byCh[ch], x, y), sx = 0.5*g.px, sy = 0.55*g.py; return 0.5*((dx/sx)**2 + (dy/sy)**2); }
+function align(phrase, taps){
+  const L = phrase.length, n = taps.length;
+  let dp = new Array(L + 1).fill(Infinity); dp[0] = 0;   // index = last letter lined up + 1
+  const back = [];
+  for (let i = 0; i < n; i++){
+    const t = taps[i], g = geometry(t.w);
+    const nd = new Array(L + 1).fill(Infinity), bk = new Array(L + 1).fill(null);
+    for (let pp = 0; pp <= L; pp++){
+      const c0 = dp[pp]; if (c0 === Infinity) continue;
+      if (c0 + EXTRA_COST < nd[pp]){ nd[pp] = c0 + EXTRA_COST; bk[pp] = {from:pp, q:-1}; }
+      for (let s = 0; s < SKIP_COST.length; s++){
+        const q = pp + s; if (q >= L) break;
+        const c = c0 + SKIP_COST[s] + fitCost(g, phrase[q], t.x, t.y);
+        if (c < nd[q + 1]){ nd[q + 1] = c; bk[q + 1] = {from:pp, q}; }
+      }
+    }
+    dp = nd; back.push(bk);
+  }
+  let best = 0, bc = Infinity; for (let pp = 0; pp <= L; pp++) if (dp[pp] < bc){ bc = dp[pp]; best = pp; }
+  const pos = new Array(n); let cur = best;
+  for (let i = n - 1; i >= 0; i--){ const b = back[i][cur]; pos[i] = b.q; cur = b.from; }
+  return {pos, end:best - 1};
+}
+// A finished phrase: line the taps up, then score and learn from each, oldest first.
+function processPhrase(ph){
+  const raw = ph.taps.map(a => ({t:a[0], x:a[1], y:a[2], w:a[3]}));
+  const kept = rebuild(raw), al = align(ph.p, kept.map(k => k.tap));
+  const labeled = [];
+  kept.forEach((k, i) => {
+    const q = al.pos[i]; if (q < 0) return;                     // stray extra tap: ignored
+    labeled.push({...k.tap, q});
+    for (const e of k.earlier) labeled.push({...e, q, retry:true});
+  });
+  labeled.sort((a, b) => a.t - b.t);
+  const lastFull = {};  // what the keyboard typed at each letter, for the "next letter" guess
+  let n = 0;
+  for (const l of labeled){
+    const rec = processTap({t:l.t, s:ph.s, m:"p", k:ph.p[l.q], x:l.x, y:l.y, w:l.w, prev:l.q > 0 ? (lastFull[l.q - 1] || ph.p[l.q - 1]) : " ", retry:l.retry});
+    if (rec){ n++; lastFull[l.q] = rec.keys.full.ch != null ? rec.keys.full.ch : " "; }
+  }
+  S.stats.phrases++;
+  S.stats.backspaces += raw.filter(t => standardHit(geometry(t.w), t.x, t.y).id === "del").length;
+  S.stats.retries += labeled.filter(l => l.retry).length;
+  S.stats.extra += al.pos.filter(q => q < 0).length;
+  S.stats.skipped += Math.max(0, (al.end + 1) - al.pos.filter(q => q >= 0).length);
+  return n;
+}
+
 /* ---------- saving ---------- */
-// Taps are saved in batches (one record per ~300 taps) so Claude can read them back and check the analysis.
-let db = null, batchNo = 0, batch = [], dirty = false, writing = Promise.resolve(), savedCount = 0;
-function queueTap(t){ batch.push(t); dirty = true; }
+// Raw taps are saved per phrase (about 300 taps per record), so the lining-up can be re-run and Claude can re-check the analysis.
+let db = null, batchNo = 0, batch = {phrases:[], free:[]}, batchTaps = 0, dirty = false, writing = Promise.resolve();
+function queuePhrase(ph){ batch.phrases.push({p:ph.p, taps:ph.taps}); batchTaps += ph.taps.length; dirty = true; }
+function queueTap(t){ batch.free.push([t.t, t.k, t.x, t.y, t.w]); batchTaps++; dirty = true; }
 function flush(){
   if (!dirty) return;
   dirty = false;
   const id = SESSION + "-" + batchNo;
-  const body = { session:SESSION, batch:batchNo, v:1, taps: batch.map(t => [t.t, t.k || "", t.x, t.y, t.w, t.m, t.b || 0]) };
-  const n = batch.length;
-  if (batch.length >= 300){ batchNo++; batch = []; }
+  const body = { session:SESSION, batch:batchNo, v:2, phrases:batch.phrases.slice(), free:batch.free.slice() };
+  if (batchTaps >= 300){ batchNo++; batch = {phrases:[], free:[]}; batchTaps = 0; }
   writing = writing.then(async () => {
     if (db){ await db.collection("taps").doc(id).set(body); }
     else { const st = loadLocal(); st[id] = body; localStorage.setItem("tapkb-local", JSON.stringify(st)); }
-    savedCount = Math.max(savedCount, n);
     setSave(db ? "Saved to your account" : "Saved on this device only");
   }).catch(e => {
     setSave(e && e.code === "quota_exceeded" ? "Storage is full, so new taps aren't being saved" : "Couldn't save just now; will retry with the next phrase");
@@ -350,50 +417,66 @@ kb.addEventListener("touchstart", ev => ev.preventDefault(), {passive:false});
 window.addEventListener("resize", () => { layoutKeyboard(); if (S.view === "results") renderResults(); });
 
 /* ---------- practice ---------- */
-const P = { phrase:"", pos:0, out:[], recent:[] };
+// Nothing is scored or learned until a phrase is finished; then the whole phrase is lined up and processed.
+const P = { phrase:"", raw:[], kept:[], al:{pos:[], end:-1}, recent:[], ended:false };
 function nextPhrase(){
   let p; let tries = 0;
   do { p = PHRASES[Math.floor(Math.random()*PHRASES.length)]; } while (P.recent.includes(p) && ++tries < 50);
   P.recent.push(p); if (P.recent.length > 25) P.recent.shift();
-  P.phrase = p; P.pos = 0; P.out = [];
+  P.phrase = p; P.raw = []; P.kept = []; P.al = {pos:[], end:-1}; P.ended = false;
   renderPractice();
 }
-function shown(rec){ return rec.keys[S.decoder === "std" ? "std" : S.decoder === "zones" ? "zones" : "full"]; }
+function endPhrase(){
+  if (P.ended) return;
+  P.ended = true;
+  if (P.raw.some(t => standardHit(geometry(t.w), t.x, t.y).id !== "del")){
+    const ph = {p:P.phrase, s:SESSION, taps:P.raw.map(t => [t.t, t.x, t.y, t.w])};
+    processPhrase(ph); queuePhrase(ph); flush();
+  }
+  renderPractice();
+  setTimeout(nextPhrase, 350);
+}
 function practiceTap(x, y){
-  if (P.pos >= P.phrase.length) return;
-  const t = {t:Date.now(), s:SESSION, m:"p", k:P.phrase[P.pos], x, y, w:G.W, b:P.pos === 0 ? 1 : 0};
-  const rec = processTap(t);
-  queueTap(t);
-  const k = rec ? shown(rec) : null;
-  flashKey(k);
-  P.out.push({ch: k && k.ch != null ? k.ch : null, ok: k && k.ch === t.k, far: rec && rec.far});
-  P.pos++;
-  if (P.pos >= P.phrase.length){ flush(); renderPracticeOut(); setTimeout(nextPhrase, 350); }
-  else renderPractice();
+  if (P.ended) return;
+  const tap = {t:Date.now(), x, y, w:G.W};
+  if (standardHit(G, x, y).id === "del"){
+    flashKey(G.keys.find(k => k.id === "del"));
+  } else {
+    // What the keyboard shows for this tap (the learned model only changes between phrases).
+    const Pm = S.model.params(G), prevKept = P.kept.length ? P.kept[P.kept.length - 1].tap.disp : " ";
+    const k = S.decoder === "std" ? standardHit(G, x, y) : decode(G, Pm, x, y, prevKept || " ", S.decoder === "full").key;
+    tap.disp = k.ch != null ? k.ch : null;
+    flashKey(k);
+  }
+  P.raw.push(tap);
+  P.kept = rebuild(P.raw);
+  P.al = align(P.phrase, P.kept.map(k => k.tap));
+  renderPractice();
+  if (P.al.end === P.phrase.length - 1 && P.al.pos[P.al.pos.length - 1] === P.phrase.length - 1) endPhrase();
 }
 function renderPractice(){
   const tg = document.getElementById("target"); tg.textContent = "";
+  const hit = new Set(P.al.pos.filter(q => q >= 0));
+  const cur = P.ended ? -1 : P.al.end + 1;
   [...P.phrase].forEach((c, i) => {
     const s = document.createElement("span");
     s.textContent = c === " " ? " " : c;
     if (c === " ") s.className = "sp";
-    if (i < P.pos) s.classList.add("done"); else if (i === P.pos) s.classList.add("cur");
+    if (i <= P.al.end) s.classList.add(hit.has(i) ? "done" : "skipped");
+    else if (i === cur) s.classList.add("cur");
     tg.appendChild(s);
   });
-  renderPracticeOut();
+  const ty = document.getElementById("typed"); ty.textContent = "";
+  if (!P.kept.length){ const s = document.createElement("span"); s.className = "ph"; s.textContent = "What the keyboard typed shows up here"; ty.appendChild(s); }
+  P.kept.forEach((k, i) => {
+    const s = document.createElement("span"), ch = k.tap.disp, q = P.al.pos[i];
+    s.textContent = ch == null ? "□" : (ch === " " ? " " : ch);
+    s.className = q < 0 ? "extra" : (ch === P.phrase[q] ? "ok" : "no");
+    ty.appendChild(s);
+  });
   renderChips(document.getElementById("pchips"));
 }
-function renderPracticeOut(){
-  const ty = document.getElementById("typed"); ty.textContent = "";
-  if (!P.out.length){ const s = document.createElement("span"); s.className = "ph"; s.textContent = "What the keyboard typed shows up here"; ty.appendChild(s); return; }
-  for (const o of P.out){
-    const s = document.createElement("span");
-    s.textContent = o.ch == null ? "□" : (o.ch === " " ? " " : o.ch);
-    s.className = o.ok ? "ok" : "no";
-    ty.appendChild(s);
-  }
-}
-document.getElementById("skip").addEventListener("click", () => { flush(); nextPhrase(); });
+document.getElementById("skip").addEventListener("click", () => { if (P.ended) return; if (P.raw.length) endPhrase(); else nextPhrase(); });
 
 /* ---------- stats ---------- */
 const pct = (arr, f) => arr.length ? 100*arr.filter(r => r[f]).length/arr.length : NaN;
@@ -432,7 +515,7 @@ function freeTap(x, y){
       for (let i = F.buf.length - 2; i >= 0 && F.buf[i].ch !== " "; i--){
         const e = F.buf[i]; if (!e.learned && e.post >= 0.9){ e.learned = true; learnFree(e.tap, e.ch); }
       }
-      if (batch.length >= 40) flush();
+      if (batchTaps >= 40) flush();
     }
   }
   renderFree();
@@ -479,7 +562,7 @@ function renderResults(){
   root.append(sessionsCard(all));
   root.append(keymapCard());
   root.append(settingsCard());
-  root.append(el("p", {class:"hint"}, "How it's measured: before learning from a tap, the keyboard records which key each method would have typed. So every number above is on taps the keyboard hadn't learned from yet. Taps far from the intended key (you lost your place) are left out of both scoring and learning."));
+  root.append(el("p", {class:"hint"}, "How it's measured: before learning from a tap, the keyboard records which key each method would have typed. So every number above is on taps the keyboard hadn't learned from yet. Backspace removes your last tap like a real keyboard; the deleted tap still counts as a miss on that letter, since that's exactly the kind of error learning should fix. Skipped letters and stray extra taps are worked out from the whole phrase, using plain key positions so the lining-up can't favour the learned keyboard. Taps far from any sensible letter are left out of both scoring and learning."));
 }
 function trendCard(all){
   const card = el("div", {class:"card"}, el("h2", null, "Accuracy over time"),
@@ -560,7 +643,7 @@ function settingsCard(){
   }
   card.append(seg);
   if (S.warn) card.append(el("p", {class:"note"}, S.warn));
-  card.append(el("p", null, "Practice taps saved: " + S.scored.length + " scored. Free-typing taps learned from: " + S.learnedFree + "."));
+  card.append(el("p", null, "Taps scored: " + S.scored.length + " across " + S.stats.phrases + " phrases, including " + S.stats.retries + " taps you deleted and retried. Backspaces: " + S.stats.backspaces + ". Skipped letters: " + S.stats.skipped + ". Stray extra taps ignored: " + S.stats.extra + ". Free-typing taps learned from: " + S.learnedFree + "."));
   return card;
 }
 
@@ -594,14 +677,32 @@ async function boot(){
     docs = Object.values(loadLocal());
     S.warn = "This view isn't connected to your account, so taps are saved on this device only.";
   }
-  const taps = [];
-  for (const d of docs) for (const a of (d.taps || [])) taps.push({t:a[0], k:a[1], x:a[2], y:a[3], w:a[4], m:a[5], b:a[6], s:d.session});
-  taps.sort((p, q) => p.t - q.t);
-  for (const t of taps) processTap(t);
-  S.prevCtx = " ";
+  // Turn saved records into a timeline of finished phrases and free-typing taps, then replay it in order.
+  // Older records (v1) stored one guessed letter per tap; their phrase is rebuilt from those letters and lined up again.
+  const events = [];
+  for (const d of docs){
+    if (d.v === 2){
+      for (const ph of (d.phrases || [])) if (ph.taps && ph.taps.length) events.push({t:ph.taps[0][0], ph:{p:ph.p, s:d.session, taps:ph.taps}});
+      for (const a of (d.free || [])) events.push({t:a[0], free:{t:a[0], s:d.session, m:"f", k:a[1], x:a[2], y:a[3], w:a[4]}});
+    } else {
+      let cur = null;
+      const rows = (d.taps || []).slice().sort((p, q) => p[0] - q[0]);
+      for (const a of rows){
+        if (a[5] === "f"){ events.push({t:a[0], free:{t:a[0], s:d.session, m:"f", k:a[1], x:a[2], y:a[3], w:a[4]}}); continue; }
+        if (a[6] || !cur){ cur = {p:"", s:d.session, taps:[]}; events.push({t:a[0], ph:cur}); }
+        cur.p += a[1]; cur.taps.push([a[0], a[2], a[3], a[4]]);
+      }
+    }
+  }
+  events.sort((p, q) => p.t - q.t);
+  let nTaps = 0;
+  for (const e of events){
+    if (e.ph){ processPhrase(e.ph); nTaps += e.ph.taps.length; }
+    else { processTap(e.free); nTaps++; }
+  }
   S.loaded = true;
   document.getElementById("kbveil").remove();
-  setSave(taps.length ? "Loaded " + taps.length + " saved taps" : (db ? "Taps save to your account" : "Taps save on this device"));
+  setSave(nTaps ? "Loaded " + nTaps + " saved taps" : (db ? "Taps save to your account" : "Taps save on this device"));
   renderPractice();
 }
 boot();
