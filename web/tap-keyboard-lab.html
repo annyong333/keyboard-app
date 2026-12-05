@@ -43,16 +43,23 @@ main{overflow-y:auto;-webkit-overflow-scrolling:touch;padding-block:14px 12px;mi
 .status{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
 .status b{color:var(--ink);font-family:var(--font-num);font-weight:500;font-variant-numeric:tabular-nums}
 
-.target{font-family:var(--font-num);font-size:21px;line-height:1.55;letter-spacing:.02em;word-break:break-word;min-height:3.2em}
-.target span{border-bottom:2px solid transparent}
-.target .done{color:var(--muted)}
-.target .skipped{color:var(--bad);text-decoration:line-through;opacity:.7}
-.target .cur{border-bottom-color:var(--accent);color:var(--ink);background:var(--accent-soft);border-radius:3px}
-.target .sp.cur{padding:0 .15em}
-.typed{font-family:var(--font-num);font-size:17px;min-height:1.6em;word-break:break-word;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
-.typed .ok{color:var(--good)} .typed .no{color:var(--bad);text-decoration:underline wavy}
-.typed .ph{color:var(--muted)}
-.typed .extra{color:var(--muted);text-decoration:line-through}
+/* prompt strip: sits where iOS shows word suggestions, so the phrase and the keys are in one glance */
+.prompt{position:relative;overflow:hidden;max-width:430px;margin:0 auto;padding:7px 0 5px;border-bottom:1px solid var(--line);
+  font-family:var(--font-num);-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 18px),transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 18px),transparent 100%)}
+.pline{white-space:nowrap;padding-left:18px;transition:transform .15s ease-out}
+@media (prefers-reduced-motion: reduce){.pline{transition:none}}
+.cell{display:inline-block;width:.68em;text-align:center}
+#pTarget{font-size:22px;line-height:1.25;color:var(--ink)}
+#pTarget .done{color:var(--muted)}
+#pTarget .skipped{color:var(--bad);text-decoration:line-through;opacity:.75}
+#pTarget .cur{background:var(--accent);color:#fff;border-radius:4px}
+#pTyped{font-size:22px;line-height:1.25;color:var(--muted);min-height:1.25em}
+#pTyped .ok{color:var(--good);box-shadow:inset 0 -2px 0 var(--good)}
+#pTyped .no{color:var(--bad);box-shadow:inset 0 -2px 0 var(--bad)}
+#pTyped .miss{color:var(--bad)}
+#pExtra{position:absolute;right:8px;bottom:3px;font-family:var(--font-ui);font-size:11px;color:var(--muted)}
+.freeline{font-size:20px;line-height:1.3;white-space:nowrap;overflow:hidden;direction:rtl;text-align:left;padding:4px 18px}
+.freeline span{direction:ltr;unicode-bidi:bidi-override}
 .hint{font-size:13px;color:var(--muted);margin:0}
 
 .chips{display:flex;flex-wrap:wrap;gap:8px}
@@ -117,9 +124,7 @@ svg text{font-family:var(--font-ui)}
 
   <main class="gutter">
     <section class="view" id="view-practice">
-      <div class="status"><span>Type the phrase. Backspace works if you want to retry a letter, and if you skip one the highlight jumps ahead with you.</span></div>
-      <div class="target" id="target" aria-live="polite"></div>
-      <div class="typed" id="typed"></div>
+      <div class="status"><span>The phrase to type sits right above the keyboard, with what you typed lined up underneath. Backspace works if you want to retry a letter, and if you skip one the highlight jumps ahead with you.</span></div>
       <div class="chips" id="pchips"></div>
       <div class="row">
         <button class="btn" id="skip">Next phrase</button>
@@ -138,7 +143,10 @@ svg text{font-family:var(--font-ui)}
     </section>
   </main>
 
-  <div id="kbwrap"><div id="kb" aria-label="Keyboard"><div id="kbveil">Loading your tap history…</div></div></div>
+  <div id="kbwrap">
+    <div class="prompt" id="prompt" aria-live="polite"><div class="pline" id="pTarget"></div><div class="pline" id="pTyped"></div><span id="pExtra"></span></div>
+    <div class="prompt" id="freeStrip" hidden><div class="freeline"><span id="freeTail"></span></div></div>
+    <div id="kb" aria-label="Keyboard"><div id="kbveil">Loading your tap history…</div></div></div>
 </div>
 
 <script>
@@ -455,25 +463,34 @@ function practiceTap(x, y){
   if (P.al.end === P.phrase.length - 1 && P.al.pos[P.al.pos.length - 1] === P.phrase.length - 1) endPhrase();
 }
 function renderPractice(){
-  const tg = document.getElementById("target"); tg.textContent = "";
-  const hit = new Set(P.al.pos.filter(q => q >= 0));
+  // The phrase sits in a strip right above the keys: target letters on top, what you typed directly underneath.
+  const tg = document.getElementById("pTarget"), ty = document.getElementById("pTyped");
+  tg.textContent = ""; ty.textContent = "";
+  const typedAt = {};
+  P.kept.forEach((k, i) => { const q = P.al.pos[i]; if (q >= 0) typedAt[q] = k.tap.disp; });
+  const extras = P.al.pos.filter(q => q < 0).length;
   const cur = P.ended ? -1 : P.al.end + 1;
+  let curEl = null;
   [...P.phrase].forEach((c, i) => {
     const s = document.createElement("span");
-    s.textContent = c === " " ? " " : c;
-    if (c === " ") s.className = "sp";
-    if (i <= P.al.end) s.classList.add(hit.has(i) ? "done" : "skipped");
-    else if (i === cur) s.classList.add("cur");
+    s.textContent = c === " " ? "\u00a0" : c;
+    s.className = "cell" + (c === " " ? " sp" : "");
+    if (i <= P.al.end) s.classList.add(i in typedAt ? "done" : "skipped");
+    else if (i === cur){ s.classList.add("cur"); curEl = s; }
     tg.appendChild(s);
+    const u = document.createElement("span");
+    u.className = "cell";
+    if (i in typedAt){ const ch = typedAt[i]; u.textContent = ch == null ? "\u25a1" : (ch === " " ? "\u00a0" : ch); u.classList.add(ch === c ? "ok" : "no"); }
+    else { u.textContent = i <= P.al.end ? "\u00b7" : "\u00a0"; if (i <= P.al.end) u.classList.add("miss"); }
+    ty.appendChild(u);
   });
-  const ty = document.getElementById("typed"); ty.textContent = "";
-  if (!P.kept.length){ const s = document.createElement("span"); s.className = "ph"; s.textContent = "What the keyboard typed shows up here"; ty.appendChild(s); }
-  P.kept.forEach((k, i) => {
-    const s = document.createElement("span"), ch = k.tap.disp, q = P.al.pos[i];
-    s.textContent = ch == null ? "□" : (ch === " " ? " " : ch);
-    s.className = q < 0 ? "extra" : (ch === P.phrase[q] ? "ok" : "no");
-    ty.appendChild(s);
-  });
+  const ex = document.getElementById("pExtra");
+  ex.textContent = extras ? extras + " extra tap" + (extras > 1 ? "s" : "") + " ignored" : "";
+  // Slide the line so the letter you're on stays a little left of centre.
+  const strip = document.getElementById("prompt");
+  const anchor = curEl || tg.lastChild;
+  const shift = anchor ? Math.max(0, Math.min(anchor.offsetLeft - strip.clientWidth*0.4, tg.scrollWidth - strip.clientWidth + 24)) : 0;
+  for (const line of [tg, ty]) line.style.transform = "translateX(" + (-Math.max(0, shift)) + "px)";
   renderChips(document.getElementById("pchips"));
 }
 document.getElementById("skip").addEventListener("click", () => { if (P.ended) return; if (P.raw.length) endPhrase(); else nextPhrase(); });
@@ -524,6 +541,8 @@ function learnFree(tap, ch){ const t = {t:tap.t, s:SESSION, m:"f", k:ch, x:tap.x
 function renderFree(){
   const fb = document.getElementById("freebox"); fb.textContent = F.buf.map(e => e.ch).join("");
   const c = document.createElement("span"); c.className = "caret"; fb.appendChild(c);
+  const tail = document.getElementById("freeTail"); tail.textContent = F.buf.map(e => e.ch).join("").slice(-60).replace(/ /g, " ");
+  const c2 = document.createElement("span"); c2.className = "caret"; tail.appendChild(c2);
 }
 document.getElementById("clearFree").addEventListener("click", () => { flush(); F.buf = []; F.deleted = null; renderFree(); });
 
@@ -653,6 +672,8 @@ function show(view){
   for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", String(b.dataset.view === view));
   for (const v of ["practice","free","results"]) document.getElementById("view-" + v).hidden = v !== view;
   document.getElementById("kbwrap").hidden = view === "results";
+  document.getElementById("prompt").hidden = view !== "practice";
+  document.getElementById("freeStrip").hidden = view !== "free";
   if (view === "results"){ flush(); renderResults(); }
   if (view === "practice") renderPractice();
   if (view === "free") renderFree();
