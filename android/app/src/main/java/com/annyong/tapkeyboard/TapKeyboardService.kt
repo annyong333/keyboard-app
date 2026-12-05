@@ -66,6 +66,12 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         refresh()
     }
 
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        settle(1)
+        Brain.save()   // the keyboard was put away: keep what it learned even if the app is closed next
+    }
+
     override fun onFinishInput() {
         settle(0)
         Brain.save()

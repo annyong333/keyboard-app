@@ -86,28 +86,38 @@ def text():
 def clear():
     for _ in range(30): tap("<")
 
-# 1. A mistyped word gets fixed when you tap space ("thw" -> "the"); first letter is capitalised automatically.
-for c in "thw ": tap(c)
-shot("2-after-thw")
-check("autocorrect fixes thw", text(), "The ")
+# 1. A mistyped word gets fixed when you tap space (a skipped letter); the sentence starts with a capital.
+for c in "becuse ": tap(c)
+shot("2-after-becuse")
+check("autocorrect fixes becuse", text(), "Because ")
 # 2. Backspace straight after a correction puts back what you typed.
 tap("<")
-check("backspace undoes the correction", text(), "Thw ")
+check("backspace undoes the correction", text(), "Becuse ")
 clear()
-# 3. A correctly typed word is left alone, and the full stop tucks in after the word.
+# 3. A slip next to the right key is read correctly as you type ("thw" taps read as "the").
+for c in "thw ": tap(c)
+check("neighbour-key slip", text(), "The ")
+clear()
+# 4. A correctly typed word is left alone, and the full stop tucks in after the word.
 for c in "hello friend .": tap(c)
 check("correct words left alone, full stop tidied", text(), "Hello friend. ")
 shot("3-hello-friend")
-# 4. Contractions get their apostrophe.
+# 5. Contractions get their apostrophe.
 clear()
 for c in "dont ": tap(c)
 check("contraction gets its apostrophe", text(), "Don't ")
 shot("4-dont")
+for c in "the ": tap(c)
 
-# Learning: after this typing, the saved model should exist once the keyboard is closed.
-adb("shell", "input", "keyevent", "KEYCODE_BACK"); adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
-saved = adb("shell", "run-as", PKG, "ls", "files", check=False)
-check("learning saved on the phone", "brain.json" in saved, True)
+# Learning: close the keyboard, reopen the app, and read its "What it has learned" numbers.
+adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
+adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity"); time.sleep(3)
+adb("shell", "input", "swipe", "160", "500", "160", "100", "300"); time.sleep(1)
+shot("5-learned")
+learned = " ".join(n.get("text") or "" for n in dump().iter("node"))
+m = re.search(r"Taps learned from: (\d+)", learned)
+print("stats:", re.findall(r"(Words typed: \d+|Taps learned from: \d+|Autocorrections: [^W]*)", learned))
+check("it learned from the words typed", bool(m) and int(m.group(1)) > 0, True)
 
 crash = adb("logcat", "-d", "-b", "crash", check=False)
 check("no crashes", PKG in crash, False)

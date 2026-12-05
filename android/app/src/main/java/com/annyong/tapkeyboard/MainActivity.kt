@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
@@ -43,7 +44,10 @@ class MainActivity : Activity() {
         col.addView(choose)
 
         text("Try it here", 20f, bold = true)
-        col.addView(EditText(this).apply { hint = "Type something…"; minLines = 3 })
+        col.addView(EditText(this).apply {
+            hint = "Type something…"; minLines = 3
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        })
         text("Tips: tapping space may fix a mistyped word. Tap backspace straight away, or the word in quotes above the keys, to undo it. Undo the same word twice and it's added to your dictionary.", 13f)
 
         text("Settings", 20f, bold = true)
