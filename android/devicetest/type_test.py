@@ -112,7 +112,9 @@ for c in "the ": tap(c)
 # Learning: close the keyboard, reopen the app, and read its "What it has learned" numbers.
 adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
 adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity"); time.sleep(3)
-adb("shell", "input", "swipe", "160", "500", "160", "100", "300"); time.sleep(1)
+adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)   # put the keyboard away
+for _ in range(3): adb("shell", "input", "swipe", str(sw // 2), str(int(sh * 0.7)), str(sw // 2), str(int(sh * 0.2)), "300")
+time.sleep(1)
 shot("5-learned")
 learned = " ".join(n.get("text") or "" for n in dump().iter("node"))
 m = re.search(r"Taps learned from: (\d+)", learned)
