@@ -1,0 +1,157 @@
+package com.annyong.tapkeyboard
+
+import org.json.JSONObject
+import kotlin.math.PI
+import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.sqrt
+
+/** One tap, in dp, on a keyboard [w] dp wide. */
+class Tap(val x: Float, val y: Float, val w: Float)
+
+/** About 38,600 everyday English words with how common each is (a log share of all words). */
+class Dictionary(json: String) {
+    val freq = HashMap<String, Double>(50_000)
+    val byLen = HashMap<Int, ArrayList<String>>()
+
+    init {
+        val o = JSONObject(json)
+        for (k in o.keys()) {
+            val lp = k.toDouble()
+            for (word in o.getString(k).split(" ")) if (word.isNotEmpty()) {
+                freq[word] = lp; byLen.getOrPut(word.length) { ArrayList() }.add(word)
+            }
+        }
+        for (list in byLen.values) list.sortByDescending { freq[it] }   // common words first
+    }
+
+    fun has(w: String) = freq.containsKey(w)
+
+    /** Words you've chosen to keep: autocorrect leaves them alone and can suggest them. */
+    @Synchronized
+    fun addPersonal(w: String) {
+        if (has(w)) return
+        freq[w] = -8.0; byLen.getOrPut(w.length) { ArrayList() }.add(0, w)
+    }
+}
+
+/**
+ * When you finish a word, every dictionary word of a similar length is scored by how well your taps fit its letters
+ * (using the same key zones as the keyboard) plus how common the word is. Skipped letters, stray extra taps and two
+ * swapped letters are allowed, each at a cost. A straight port of the web lab's noisy-channel autocorrect.
+ */
+object Autocorrect {
+    private val SKIP = ln(0.01); private val EXTRA = ln(0.01); private val SWAP = ln(0.01)
+    private const val FREQ = 1.0
+    private const val MAX_EDIT = 2
+    private const val LETTERS = "abcdefghijklmnopqrstuvwxyz"
+
+    /** Log-density of each tap under each letter's zone (taps x 26), plus column 26: a tap landing anywhere at random. */
+    fun tapTable(taps: List<Tap>, p: Params): Array<DoubleArray> = Array(taps.size) { i ->
+        val t = taps[i]; val g = Geometry.of(t.w); val row = DoubleArray(27)
+        for (c in 0 until 26) {
+            val q = p.z[c]; val o = Geometry.offsetTo(g.byCh[LETTERS[c]]!!, t.x, t.y)
+            row[c] = -((o[0] - q.mx).pow(2) / (2 * q.vx) + (o[1] - q.my).pow(2) / (2 * q.vy)) - ln(2 * PI * sqrt(q.vx * q.vy))
+        }
+        row[26] = -ln((g.W * g.height).toDouble())
+        row
+    }
+
+    private var buf = DoubleArray(0)
+
+    fun fitWord(T: Array<DoubleArray>, word: String): Double {
+        val n = T.size; val m = word.length; val M = m + 1
+        if (buf.size < (n + 1) * M) buf = DoubleArray((n + 1) * M * 2)
+        val D = buf
+        val cc = IntArray(m) { word[it] - 'a' }
+        for (i in 0..n) for (j in 0..m) {
+            if (i == 0 && j == 0) { D[0] = 0.0; continue }
+            var v = Double.NEGATIVE_INFINITY
+            if (i > 0 && j > 0) v = D[(i - 1) * M + j - 1] + T[i - 1][cc[j - 1]]
+            if (j > 0) v = max(v, D[i * M + j - 1] + SKIP)
+            if (i > 0) v = max(v, D[(i - 1) * M + j] + EXTRA + T[i - 1][26])
+            if (i > 1 && j > 1) v = max(v, D[(i - 2) * M + j - 2] + T[i - 2][cc[j - 1]] + T[i - 1][cc[j - 2]] + SWAP)
+            D[i * M + j] = v
+        }
+        return D[n * M + m]
+    }
+
+    /** Best few dictionary words for a run of taps, best first. */
+    @Synchronized
+    fun suggest(dict: Dictionary, taps: List<Tap>, p: Params, k: Int = 3): List<String> {
+        if (taps.isEmpty()) return emptyList()
+        val T = tapTable(taps, p)
+        val n = taps.size
+        val out = ArrayList<Pair<String, Double>>()
+        // No word can fit better than every tap landing on its best letter: once even that plus a word's
+        // frequency can't beat the k-th best so far, rarer words of that length are skipped.
+        var best = 0.0
+        for (row in T) { var m = EXTRA + row[26]; for (c in 0 until 26) if (row[c] > m) m = row[c]; best += m }
+        synchronized(dict) {
+            for (len in max(1, n - MAX_EDIT)..(n + MAX_EDIT)) {
+                for (w in dict.byLen[len] ?: continue) {
+                    val fr = FREQ * dict.freq[w]!!
+                    if (out.size >= k && best + fr < out.last().second) break
+                    val s = fitWord(T, w) + fr
+                    if (out.size < k || s > out.last().second) {
+                        out.add(w to s); out.sortByDescending { it.second }
+                        if (out.size > k) out.removeAt(out.size - 1)
+                    }
+                }
+            }
+        }
+        return out.map { it.first }
+    }
+
+    /** Spellings with apostrophes for words the dictionary stores without them (only where there's no other meaning). */
+    val CONTRACTIONS = mapOf(
+        "dont" to "don't", "cant" to "can't", "im" to "I'm", "ive" to "I've", "youre" to "you're", "theyre" to "they're",
+        "isnt" to "isn't", "didnt" to "didn't", "doesnt" to "doesn't", "wasnt" to "wasn't", "arent" to "aren't",
+        "couldnt" to "couldn't", "wouldnt" to "wouldn't", "shouldnt" to "shouldn't", "havent" to "haven't",
+        "hasnt" to "hasn't", "youll" to "you'll", "thats" to "that's", "whats" to "what's", "i" to "I",
+    )
+
+    // ---------- lining up a finished word's taps with its letters (for learning) ----------
+    private val SKIP_COST = doubleArrayOf(0.0, 4.0, 9.0, 15.0)
+    private const val EXTRA_COST = 7.0
+
+    private fun fitCost(g: Geometry, ch: Char, t: Tap): Double {
+        val o = Geometry.offsetTo(g.byCh[ch]!!, t.x, t.y)
+        val sx = 0.5 * g.px; val sy = 0.55 * g.py
+        return 0.5 * ((o[0] / sx).pow(2) + (o[1] / sy).pow(2))
+    }
+
+    /** For each tap, the index of the letter in [word] it was aimed at, or -1 for a stray tap. Uses plain key positions. */
+    fun align(word: String, taps: List<Tap>): IntArray {
+        val L = word.length; val n = taps.size
+        var dp = DoubleArray(L + 1) { Double.POSITIVE_INFINITY }; dp[0] = 0.0
+        val backFrom = Array(n) { IntArray(L + 1) { -1 } }; val backQ = Array(n) { IntArray(L + 1) { -1 } }
+        for (i in 0 until n) {
+            val t = taps[i]; val g = Geometry.of(t.w)
+            val nd = DoubleArray(L + 1) { Double.POSITIVE_INFINITY }
+            for (pp in 0..L) {
+                val c0 = dp[pp]; if (c0 == Double.POSITIVE_INFINITY) continue
+                if (c0 + EXTRA_COST < nd[pp]) { nd[pp] = c0 + EXTRA_COST; backFrom[i][pp] = pp; backQ[i][pp] = -1 }
+                for (s in SKIP_COST.indices) {
+                    val q = pp + s; if (q >= L) break
+                    val c = c0 + SKIP_COST[s] + fitCost(g, word[q], t)
+                    if (c < nd[q + 1]) { nd[q + 1] = c; backFrom[i][q + 1] = pp; backQ[i][q + 1] = q }
+                }
+            }
+            dp = nd
+        }
+        var cur = 0; var bc = Double.POSITIVE_INFINITY
+        for (pp in 0..L) if (dp[pp] < bc) { bc = dp[pp]; cur = pp }
+        val pos = IntArray(n)
+        for (i in n - 1 downTo 0) { pos[i] = backQ[i][cur]; cur = backFrom[i][cur] }
+        return pos
+    }
+
+    /** True when a tap is clearly aimed somewhere else (more than ~2 keys away): such taps teach nothing. */
+    fun far(t: Tap, ch: Char): Boolean {
+        val g = Geometry.of(t.w); val o = Geometry.offsetTo(g.byCh[ch]!!, t.x, t.y)
+        return hypot(o[0] / g.px, o[1] / g.py) > 2.2
+    }
+}

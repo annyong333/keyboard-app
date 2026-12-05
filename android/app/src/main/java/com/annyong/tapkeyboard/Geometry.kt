@@ -1,0 +1,105 @@
+package com.annyong.tapkeyboard
+
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.sign
+
+enum class Kind { LETTER, SPACE, SYM, FN }
+enum class Layer { LETTERS, SYM1, SYM2 }
+
+/**
+ * One key. [ch] is set for the keys the learning model knows (a-z and space); [out] is the text a key types.
+ * [half] lets wide keys (space) measure sideways distance from their centre line rather than a single point.
+ */
+class Key(
+    val id: String, val ch: Char?, val out: String?, val kind: Kind,
+    val x: Float, val y: Float, val w: Float, val h: Float, val row: Int, val label: String, val half: Float,
+) {
+    val cx = x + w / 2
+    val cy = y + h / 2
+}
+
+/** Key positions in dp for a keyboard [W] dp wide. Same proportions as the web lab, so learned offsets carry the same meaning. */
+class Geometry private constructor(val W: Float, val layer: Layer) {
+    val side = 3f; val gap = 6f; val keyH = 42f; val rowGap = 12f; val top = 8f
+    val keyW = (W - 2 * side - 9 * gap) / 10
+    val px = keyW + gap
+    val py = keyH + rowGap
+    val height = top + 4 * keyH + 3 * rowGap + 8
+    val keys = ArrayList<Key>()
+    val byCh = HashMap<Char, Key>()
+
+    private fun add(id: String, ch: Char?, out: String?, kind: Kind, x: Float, r: Int, w: Float, label: String) {
+        keys.add(Key(id, ch, out, kind, x, top + r * py, w, keyH, r, label, max(0f, (w - keyW) / 2)))
+    }
+
+    private fun row(chars: String, r: Int, x0: Float) {
+        chars.forEachIndexed { i, c ->
+            val s = c.toString()
+            if (layer == Layer.LETTERS) add(s, c, s, Kind.LETTER, x0 + i * px, r, keyW, s)
+            else add(s, null, s, Kind.SYM, x0 + i * px, r, keyW, s)
+        }
+    }
+
+    init {
+        val fnW = keyW * 1.33f
+        when (layer) {
+            Layer.LETTERS -> {
+                row("qwertyuiop", 0, side)
+                row("asdfghjkl", 1, side + px / 2)
+                add("shift", null, null, Kind.FN, side, 2, fnW, "⇧")
+                row("zxcvbnm", 2, side + 1.5f * px)
+            }
+            Layer.SYM1, Layer.SYM2 -> {
+                row(if (layer == Layer.SYM1) "1234567890" else "[]{}#%^*+=", 0, side)
+                row(if (layer == Layer.SYM1) "-/:;()\$&@\"" else "_\\|~<>€£¥•", 1, side)
+                if (layer == Layer.SYM1) add("sym2", null, null, Kind.FN, side, 2, fnW, "#+=")
+                else add("sym1", null, null, Kind.FN, side, 2, fnW, "123")
+                val x0 = side + fnW + gap
+                val w = (W - 2 * side - 2 * fnW - 2 * gap - 4 * gap) / 5
+                ".,?!'".forEachIndexed { i, c -> add("p$c", null, c.toString(), Kind.SYM, x0 + i * (w + gap), 2, w, c.toString()) }
+            }
+        }
+        add("del", null, null, Kind.FN, W - side - fnW, 2, fnW, "⌫")
+        // bottom row: layer switch, comma, space, full stop, return
+        val f2 = keyW * 1.3f
+        val retW = keyW * 1.9f
+        add(if (layer == Layer.LETTERS) "123" else "abc", null, null, Kind.FN, side, 3, f2, if (layer == Layer.LETTERS) "123" else "ABC")
+        add(",", null, ",", Kind.SYM, side + f2 + gap, 3, keyW, ",")
+        val spX = side + f2 + gap + keyW + gap
+        val retX = W - side - retW
+        val dotX = retX - gap - keyW
+        add(" ", ' ', " ", Kind.SPACE, spX, 3, dotX - gap - spX, "space")
+        add(".", null, ".", Kind.SYM, dotX, 3, keyW, ".")
+        add("ret", null, null, Kind.FN, retX, 3, retW, "return")
+        for (k in keys) if (k.ch != null) byCh[k.ch] = k
+    }
+
+    /** The plain keyboard: each key owns its rectangle plus half the gap around it. */
+    fun standardHit(x: Float, y: Float): Key {
+        val r = floor((y - top + rowGap / 2) / py).toInt().coerceIn(0, 3)
+        var best = keys[0]; var bd = Float.MAX_VALUE
+        for (k in keys) {
+            if (k.row != r) continue
+            val d = max(0f, abs(x - k.cx) - k.w / 2)
+            if (d < bd) { bd = d; best = k }
+        }
+        return best
+    }
+
+    companion object {
+        private val cache = HashMap<String, Geometry>()
+        @Synchronized
+        fun of(W: Float, layer: Layer = Layer.LETTERS): Geometry {
+            val w = Math.round(W).toFloat()
+            return cache.getOrPut("$w/$layer") { Geometry(w, layer) }
+        }
+
+        /** Offset of a tap from a key's centre (wide keys measure x from their centre line). */
+        fun offsetTo(k: Key, x: Float, y: Float): DoubleArray {
+            val ax = x - k.cx
+            return doubleArrayOf((sign(ax) * max(0f, abs(ax) - k.half)).toDouble(), (y - k.cy).toDouble())
+        }
+    }
+}
