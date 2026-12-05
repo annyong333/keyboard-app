@@ -64,10 +64,15 @@ edit = next(n for n in root.iter("node") if n.get("class") == "android.widget.Ed
 x0, y0, x1, y1 = bounds(edit)
 adb("shell", "input", "tap", str((x0 + x1)//2), str((y0 + y1)//2))
 time.sleep(2)
-root = dump()
-kb = [n for n in root.iter("node") if n.get("package") == PKG and n.get("class") == "android.view.View"]
-kb = max(kb, key=lambda n: (bounds(n)[3] - bounds(n)[1]) * (bounds(n)[2] - bounds(n)[0]))
-kx0, ky0, kx1, ky1 = bounds(kb)
+# The keyboard's own window isn't in the accessibility dump, so take its frame from the window manager,
+# falling back to "full width, sitting on the bottom of the screen".
+sw, sh = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+kx0, ky0, kx1, ky1 = 0, sh - int(264 * density), sw, sh
+win = adb("shell", "dumpsys", "window", "windows")
+m = re.search(r"Window\{[^}]*InputMethod\}.*?mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", win, re.S) or     re.search(r"Window\{[^}]*InputMethod\}.*?frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", win, re.S)
+if m:
+    fx0, fy0, fx1, fy1 = map(int, m.groups())
+    if fy1 - fy0 >= int(200 * density): kx0, kx1, ky1 = fx0, fx1, fy1; ky0 = fy1 - int(264 * density)
 print("keyboard on screen at", kx0, ky0, kx1, ky1)
 W = (kx1 - kx0) / density
 keys = layout(W)
