@@ -1,0 +1,104 @@
+"""Types on the real keyboard inside an Android emulator and checks what lands in the text box.
+
+Finds the keyboard on screen, works out where each key is from the same layout the app uses,
+taps the keys with adb, then reads the text box back. Screenshots go to devicetest/out/.
+"""
+import os, re, subprocess, sys, time, xml.etree.ElementTree as ET
+
+OUT = os.path.join(os.path.dirname(__file__), "out")
+os.makedirs(OUT, exist_ok=True)
+PKG = "com.annyong.tapkeyboard"
+
+def adb(*a, check=True):
+    r = subprocess.run(["adb", *a], capture_output=True, text=True)
+    if check and r.returncode: print(r.stdout, r.stderr); raise SystemExit("adb failed: " + " ".join(a))
+    return r.stdout
+
+def shot(name):
+    with open(os.path.join(OUT, name + ".png"), "wb") as f:
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+
+def dump():
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+    return ET.fromstring(adb("exec-out", "cat", "/sdcard/ui.xml"))
+
+def bounds(n):
+    a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds"))); return a, b, c, d
+
+density = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
+
+# same layout as Geometry.kt
+def layout(W):
+    side, gap, keyH, rowGap, top = 3, 6, 42, 12, 8
+    keyW = (W - 2*side - 9*gap) / 10; px, py = keyW + gap, keyH + rowGap
+    keys = {}
+    def add(c, x, r, w): keys[c] = (x + w/2, top + r*py + keyH/2)
+    for i, c in enumerate("qwertyuiop"): add(c, side + i*px, 0, keyW)
+    for i, c in enumerate("asdfghjkl"): add(c, side + px/2 + i*px, 1, keyW)
+    for i, c in enumerate("zxcvbnm"): add(c, side + 1.5*px + i*px, 2, keyW)
+    fnW = keyW*1.33; add("<", W - side - fnW, 2, fnW)
+    f2, retW = keyW*1.3, keyW*1.9
+    spX = side + f2 + gap + keyW + gap; retX = W - side - retW; dotX = retX - gap - keyW
+    add(" ", spX, 3, dotX - gap - spX); add(".", dotX, 3, keyW)
+    return keys
+
+failures = []
+def check(name, got, want):
+    ok = got == want
+    print(("PASS " if ok else "FAIL ") + f"{name}: got {got!r}, want {want!r}")
+    if not ok: failures.append(name)
+
+adb("shell", "ime", "enable", f"{PKG}/.TapKeyboardService")
+adb("shell", "ime", "set", f"{PKG}/.TapKeyboardService")
+adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
+time.sleep(3)
+shot("1-setup-screen")
+root = dump()
+edit = next(n for n in root.iter("node") if n.get("class") == "android.widget.EditText")
+x0, y0, x1, y1 = bounds(edit)
+adb("shell", "input", "tap", str((x0 + x1)//2), str((y0 + y1)//2))
+time.sleep(2)
+root = dump()
+kb = [n for n in root.iter("node") if n.get("package") == PKG and n.get("class") == "android.view.View"]
+kb = max(kb, key=lambda n: (bounds(n)[3] - bounds(n)[1]) * (bounds(n)[2] - bounds(n)[0]))
+kx0, ky0, kx1, ky1 = bounds(kb)
+print("keyboard on screen at", kx0, ky0, kx1, ky1)
+W = (kx1 - kx0) / density
+keys = layout(W)
+def tap(c):
+    x, y = keys[c]
+    adb("shell", "input", "tap", str(int(kx0 + x*density)), str(int(ky0 + (44 + y)*density)))
+    time.sleep(0.35)
+def text():
+    r = dump(); e = next(n for n in r.iter("node") if n.get("class") == "android.widget.EditText")
+    return e.get("text")
+def clear():
+    for _ in range(30): tap("<")
+
+# 1. A mistyped word gets fixed when you tap space ("thw" -> "the"); first letter is capitalised automatically.
+for c in "thw ": tap(c)
+shot("2-after-thw")
+check("autocorrect fixes thw", text(), "The ")
+# 2. Backspace straight after a correction puts back what you typed.
+tap("<")
+check("backspace undoes the correction", text(), "Thw ")
+clear()
+# 3. A correctly typed word is left alone, and the full stop tucks in after the word.
+for c in "hello friend .": tap(c)
+check("correct words left alone, full stop tidied", text(), "Hello friend. ")
+shot("3-hello-friend")
+# 4. Contractions get their apostrophe.
+clear()
+for c in "dont ": tap(c)
+check("contraction gets its apostrophe", text(), "Don't ")
+shot("4-dont")
+
+# Learning: after this typing, the saved model should exist once the keyboard is closed.
+adb("shell", "input", "keyevent", "KEYCODE_BACK"); adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
+saved = adb("shell", "run-as", PKG, "ls", "files", check=False)
+check("learning saved on the phone", "brain.json" in saved, True)
+
+crash = adb("logcat", "-d", "-b", "crash", check=False)
+check("no crashes", PKG in crash, False)
+if PKG in crash: print(crash[-3000:])
+sys.exit(1 if failures else 0)
