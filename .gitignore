@@ -1,0 +1,7 @@
+*.xcodeproj/
+build/
+DerivedData/
+.DS_Store
+*.p8
+App/Info.plist
+Keyboard/Info.plist
