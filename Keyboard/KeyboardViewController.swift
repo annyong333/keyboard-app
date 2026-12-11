@@ -257,6 +257,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             if w.reverted || w.taps.isEmpty { continue }
             let target = String(w.shown.lowercased().filter { $0 >= "a" && $0 <= "z" })
             if target.isEmpty { continue }
+            // Only learn from real words: a typo left as typed (autocorrect off, or no fix found) would teach the wrong keys.
+            if let d = brain.dict, !d.has(target) { continue }
             let chars = Array(target)
             let pos = Autocorrect.align(target, w.taps)
             for (j, t) in w.taps.enumerated() {

@@ -269,6 +269,9 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
             if (w.reverted || w.taps.isEmpty()) continue
             val target = w.shown.lowercase().filter { it in 'a'..'z' }
             if (target.isEmpty()) continue
+            // Only learn from real words: a typo left as typed (autocorrect off, or no fix found) would teach the wrong keys.
+            val d = Brain.dict
+            if (d != null && !d.has(target)) continue
             val pos = Autocorrect.align(target, w.taps)
             for ((j, t) in w.taps.withIndex()) {
                 val q = pos[j]
