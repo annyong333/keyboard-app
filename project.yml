@@ -9,7 +9,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
-    DEVELOPMENT_TEAM: ""   # fill in your Apple Team ID once enrolled
+    DEVELOPMENT_TEAM: ""   # supplied by the TestFlight workflow from the APPLE_TEAM_ID secret
 targets:
   KeyboardApp:
     type: application
@@ -27,7 +27,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.billroth.keyboardapp
+        PRODUCT_BUNDLE_IDENTIFIER: com.billroth.tapkeyboard
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
   TapKeyboard:
     type: app-extension
@@ -47,6 +48,30 @@ targets:
             RequestsOpenAccess: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.billroth.keyboardapp.keyboard
+        PRODUCT_BUNDLE_IDENTIFIER: com.billroth.tapkeyboard.keyboard
         GENERATE_INFOPLIST_FILE: NO
         APPLICATION_EXTENSION_API_ONLY: YES
+  TapKeyboardTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests, Keyboard/Core]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.billroth.tapkeyboard.tests
+        SWIFT_OPTIMIZATION_LEVEL: -O   # time things the way the real keyboard runs
+
+schemes:
+  KeyboardApp:
+    build:
+      targets:
+        KeyboardApp: all
+    archive:
+      config: Release
+  TapKeyboardTests:
+    build:
+      targets:
+        TapKeyboardTests: [test]
+    test:
+      config: Debug
+      targets: [TapKeyboardTests]

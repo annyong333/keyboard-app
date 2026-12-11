@@ -1,122 +1,305 @@
 import UIKit
 
-/// Milestone 1: a plain QWERTY keyboard that types letters.
-/// Hit-zone learning (Milestone 2) will replace the simple button hit testing.
-final class KeyboardViewController: UIInputViewController {
+/// The keyboard. Each tap is read using the key zones it has learned from you. Tapping space (or punctuation)
+/// finishes a word, and autocorrect may swap it for the dictionary word your taps fit best. Backspace straight after
+/// a correction undoes it. Once you've moved on from a word, its taps are lined up with the word you kept and the
+/// keyboard learns from them. A word where you undid the correction teaches nothing. Same behaviour as Android.
+final class KeyboardViewController: UIInputViewController, KeyboardHost {
+    /// A finished word, kept until the next one so it can still be undone.
+    private final class Word {
+        let taps: [Tap], typed: String, shown: String, sep: String, corrected: Bool
+        var canRevert: Bool, reverted = false, settled = false
+        init(taps: [Tap], typed: String, shown: String, sep: String, corrected: Bool) {
+            self.taps = taps; self.typed = typed; self.shown = shown; self.sep = sep; self.corrected = corrected
+            canRevert = corrected
+        }
+    }
 
-    private let rows: [[String]] = [
-        ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
-        ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
-        ["z", "x", "c", "v", "b", "n", "m"],
-    ]
+    private let brain = Brain.shared
+    private let kv = KeyboardView()
+    private var cur = ""                 // the word being typed, as shown (with capitals)
+    private var curTaps: [Tap] = []
+    private var recent: [Word] = []
+    private var justSpaced = false
+    private var lastShiftTap = Date.distantPast
+    private let plainModel = TapModel()
+    private var plainCache: [Double: Params] = [:]
 
-    private var isShifted = false
-    private var letterButtons: [UIButton] = []
-    private var shiftButton: UIButton!
+    private(set) var layer: Layer = .letters
+    private(set) var shift = 0           // 0 off, 1 next letter only, 2 caps lock
+    private(set) var strip: [StripItem] = []
+    var globe: Bool { needsInputModeSwitchKey }
+    var dark: Bool { textDocumentProxy.keyboardAppearance == .dark || traitCollection.userInterfaceStyle == .dark }
+
+    /// Off in password, email and web-address fields, and wherever the app turns autocorrection off.
+    private var wordFeatures: Bool {
+        let p = textDocumentProxy
+        if p.isSecureTextEntry == true || p.autocorrectionType == .no { return false }
+        switch p.keyboardType ?? .default {
+        case .emailAddress, .URL, .webSearch, .numberPad, .phonePad, .decimalPad, .asciiCapableNumberPad, .twitter: return false
+        default: return true
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        buildKeyboard()
-    }
-
-    // MARK: - Layout
-
-    private func buildKeyboard() {
-        let container = UIStackView()
-        container.axis = .vertical
-        container.spacing = 10
-        container.distribution = .fillEqually
-        container.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(container)
-
+        kv.host = self
+        kv.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(kv)
         NSLayoutConstraint.activate([
-            container.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 3),
-            container.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -3),
-            container.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
-            container.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -4),
+            kv.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            kv.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            kv.topAnchor.constraint(equalTo: view.topAnchor),
+            kv.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
-        let height = view.heightAnchor.constraint(equalToConstant: 216)
-        height.priority = .defaultHigh
-        height.isActive = true
+        let h = view.heightAnchor.constraint(equalToConstant: KeyboardView.stripH + Geometry.of(375).height)
+        h.priority = UILayoutPriority(999)
+        h.isActive = true
+    }
 
-        // Letter rows
-        for (index, row) in rows.enumerated() {
-            var keys: [UIButton] = row.map { makeLetterKey($0) }
-            if index == 2 {
-                shiftButton = makeKey(title: "⇧", action: #selector(shiftTapped))
-                let delete = makeKey(title: "⌫", action: #selector(deleteTapped))
-                keys = [shiftButton] + keys + [delete]
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        startField()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // iOS delays touches near the screen edges while it checks for system gestures; keys need them at once.
+        view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        settle(keep: 0)
+        brain.save()
+    }
+
+    override func textDidChange(_ textInput: UITextInput?) {
+        super.textDidChange(textInput)
+        // The cursor moved away from the word being typed (you tapped elsewhere in the text): let it go as typed.
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        if !cur.isEmpty && !before.hasSuffix(cur) {
+            cur = ""; curTaps = []
+            recent.forEach { $0.canRevert = false }
+        }
+        if cur.isEmpty { autoCaps() }
+        refresh()
+    }
+
+    private func startField() {
+        cur = ""; curTaps = []; justSpaced = false
+        recent.forEach { $0.canRevert = false }
+        switch textDocumentProxy.keyboardType ?? .default {
+        case .numberPad, .phonePad, .decimalPad, .asciiCapableNumberPad, .numbersAndPunctuation: layer = .sym1
+        default: layer = .letters
+        }
+        shift = 0
+        autoCaps()
+        refresh()
+    }
+
+    // MARK: taps
+
+    func onTap(_ x: Double, _ y: Double, _ w: Double) -> Key? {
+        let g = Geometry.of(w, layer, globe: globe)
+        let std = g.standardHit(x, y)
+        var key = std
+        if layer == .letters && std.kind != .fn {
+            let prev = cur.last.map { Character($0.lowercased()) } ?? " "
+            let k = TapModel.decode(g, brain.model.params(Geometry.of(w)), x, y, prev: prev)
+            if k.kind != .fn { key = k }
+        }
+        handle(key, Tap(x: x, y: y, w: w))
+        return key
+    }
+
+    private func handle(_ k: Key, _ tap: Tap) {
+        let proxy = textDocumentProxy
+        switch k.kind {
+        case .letter:
+            var s = String(k.ch!)
+            if shift > 0 { s = s.uppercased() }
+            if shift == 1 { shift = 0 }
+            justSpaced = false
+            recent.forEach { $0.canRevert = false }
+            proxy.insertText(s)
+            cur += s; curTaps.append(tap)
+        case .space:
+            if !cur.isEmpty { finishWord(sep: " ", correct: true) } else { proxy.insertText(" "); justSpaced = false }
+            autoCaps()
+        case .sym:
+            let s = k.out!
+            let endsSentence = [".", ",", "?", "!", ":", ";"].contains(s)
+            if !cur.isEmpty && endsSentence { finishWord(sep: s, correct: true) }
+            else if !cur.isEmpty { finishWord(sep: s, correct: false) }      // apostrophe, hyphen and the like: keep the word as typed
+            else if justSpaced && endsSentence {                               // "word ." becomes "word. "
+                proxy.deleteBackward(); proxy.insertText(s + " ")
+                recent.last?.canRevert = false
+            } else { proxy.insertText(s) }
+            justSpaced = false
+            if s == "'" && layer != .letters { layer = .letters }
+            autoCaps()
+        case .fn:
+            switch k.id {
+            case "shift":
+                // one tap: next letter only; two quick taps: caps lock; tap again to turn off
+                let now = Date()
+                shift = now.timeIntervalSince(lastShiftTap) < 0.35 ? 2 : (shift == 0 ? 1 : 0)
+                lastShiftTap = now
+            case "del": delete()
+            case "123", "sym1": layer = .sym1
+            case "sym2": layer = .sym2
+            case "abc": layer = .letters; autoCaps()
+            case "globe": advanceToNextInputMode()
+            case "ret":
+                if !cur.isEmpty { finishWord(sep: "", correct: true) }
+                proxy.insertText("\n"); justSpaced = false
+                autoCaps()
+            default: break
             }
-            container.addArrangedSubview(makeRow(keys, inset: index == 1 ? 16 : 0))
         }
-
-        // Bottom row: globe (if needed), space, return
-        var bottom: [UIButton] = []
-        if needsInputModeSwitchKey {
-            let globe = makeKey(title: "🌐", action: nil)
-            globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
-            bottom.append(globe)
-        }
-        let space = makeKey(title: "space", action: #selector(spaceTapped))
-        let ret = makeKey(title: "return", action: #selector(returnTapped))
-        bottom += [space, ret]
-        let bottomRow = UIStackView(arrangedSubviews: bottom)
-        bottomRow.spacing = 6
-        bottomRow.distribution = .fill
-        space.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        for key in bottom where key !== space {
-            key.widthAnchor.constraint(equalToConstant: key === ret ? 88 : 44).isActive = true
-        }
-        container.addArrangedSubview(bottomRow)
+        refresh()
     }
 
-    private func makeRow(_ keys: [UIButton], inset: CGFloat) -> UIView {
-        let row = UIStackView(arrangedSubviews: keys)
-        row.spacing = 6
-        row.distribution = .fillEqually
-        row.isLayoutMarginsRelativeArrangement = true
-        row.layoutMargins = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
-        return row
-    }
+    func onDeleteRepeat() { delete(); refresh() }
 
-    private func makeLetterKey(_ letter: String) -> UIButton {
-        let button = makeKey(title: letter, action: #selector(letterTapped(_:)))
-        letterButtons.append(button)
-        return button
-    }
-
-    private func makeKey(title: String, action: Selector?) -> UIButton {
-        let button = UIButton(type: .system)
-        button.setTitle(title, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: 20)
-        button.setTitleColor(.label, for: .normal)
-        button.backgroundColor = .secondarySystemBackground
-        button.layer.cornerRadius = 5
-        if let action {
-            button.addTarget(self, action: action, for: .touchUpInside)
+    private func delete() {
+        let proxy = textDocumentProxy
+        justSpaced = false
+        if !cur.isEmpty {
+            cur.removeLast(); curTaps.removeLast()
+            proxy.deleteBackward()
+            return
         }
-        return button
-    }
-
-    // MARK: - Actions
-
-    @objc private func letterTapped(_ sender: UIButton) {
-        guard let letter = sender.currentTitle else { return }
-        textDocumentProxy.insertText(letter)
-        if isShifted { setShift(false) }
-    }
-
-    @objc private func shiftTapped() { setShift(!isShifted) }
-    @objc private func deleteTapped() { textDocumentProxy.deleteBackward() }
-    @objc private func spaceTapped() { textDocumentProxy.insertText(" ") }
-    @objc private func returnTapped() { textDocumentProxy.insertText("\n") }
-
-    private func setShift(_ on: Bool) {
-        isShifted = on
-        shiftButton.backgroundColor = on ? .systemGray3 : .secondarySystemBackground
-        for button in letterButtons {
-            guard let title = button.currentTitle else { continue }
-            button.setTitle(on ? title.uppercased() : title.lowercased(), for: .normal)
+        if let w = recent.last, w.canRevert {
+            let inserted = w.shown + w.sep
+            if (proxy.documentContextBeforeInput ?? "").hasSuffix(inserted) {
+                // Undo the correction: put back exactly what you typed.
+                for _ in 0..<inserted.count { proxy.deleteBackward() }
+                proxy.insertText(w.typed + w.sep)
+                w.reverted = true; w.canRevert = false
+                brain.count("undos")
+                brain.keptWord(w.typed.lowercased())
+                return
+            }
         }
+        recent.last?.canRevert = false
+        proxy.deleteBackward()
+        autoCaps()
+    }
+
+    // MARK: words
+
+    private func plain(_ w: Double) -> Params {
+        let key = w.rounded()
+        if let p = plainCache[key] { return p }
+        let p = plainModel.params(Geometry.of(w)); plainCache[key] = p; return p
+    }
+
+    private func suggestions(_ k: Int) -> [String] {
+        guard let d = brain.dict, wordFeatures else { return [] }
+        let lower = cur.lowercased()
+        guard curTaps.count == lower.count, lower.allSatisfy({ $0 >= "a" && $0 <= "z" }), let w = curTaps.first?.w else { return [] }
+        let p = brain.model.params(Geometry.of(w)).forgiving(plain(w))
+        return Autocorrect.suggest(d, curTaps, p, k: k)
+    }
+
+    /// How a dictionary word should appear, given how you typed it (capitals, apostrophes).
+    private func shape(_ word: String, _ typed: String) -> String {
+        var s = Autocorrect.contractions[word] ?? word
+        if typed.count > 1 && typed.allSatisfy({ $0.isUppercase }) { s = s.uppercased() }
+        else if let f = typed.first, f.isUppercase { s = s.prefix(1).uppercased() + s.dropFirst() }
+        return s
+    }
+
+    private func finishWord(sep: String, correct: Bool, chosen: String? = nil) {
+        let proxy = textDocumentProxy
+        let typed = cur
+        var shown = typed
+        if let c = chosen { shown = c }
+        else if correct && wordFeatures && brain.autocorrect, let best = suggestions(1).first { shown = shape(best, typed) }
+        let corrected = shown != typed && chosen == nil
+        if corrected { brain.count("corrections") }
+        brain.count("words")
+        if shown != typed {
+            for _ in 0..<typed.count { proxy.deleteBackward() }
+            proxy.insertText(shown + sep)
+        } else {
+            proxy.insertText(sep)
+        }
+        recent.append(Word(taps: curTaps, typed: typed, shown: shown, sep: sep, corrected: corrected))
+        cur = ""; curTaps = []
+        justSpaced = sep == " "
+        settle(keep: 1)
+    }
+
+    /// Learn from finished words, all but the newest `keep` (which you might still undo).
+    private func settle(keep: Int) {
+        let model = brain.model
+        var n = 0
+        for w in recent.dropLast(keep) where !w.settled {
+            w.settled = true
+            if w.reverted || w.taps.isEmpty { continue }
+            let target = String(w.shown.lowercased().filter { $0 >= "a" && $0 <= "z" })
+            if target.isEmpty { continue }
+            let chars = Array(target)
+            let pos = Autocorrect.align(target, w.taps)
+            for (j, t) in w.taps.enumerated() {
+                let q = pos[j]
+                if q < 0 { continue }
+                let ch = chars[q]
+                if Autocorrect.far(t, ch) { continue }
+                let g = Geometry.of(t.w), o = Geometry.offset(g.byCh[ch]!, t.x, t.y)
+                model.learn(LetterPairs.index[ch]!, o.dx, o.dy, model.params(g))
+                n += 1
+            }
+        }
+        while recent.count > 3 { recent.removeFirst() }
+        brain.learned(n)
+    }
+
+    func onStrip(_ i: Int) {
+        guard i < strip.count else { return }
+        if cur.isEmpty {
+            // The only thing shown with no word in progress is the undo for the last correction.
+            if recent.last?.canRevert == true { delete() }
+            refresh(); return
+        }
+        let typed = cur
+        if i == 0 { finishWord(sep: " ", correct: false, chosen: typed); brain.keptWord(typed.lowercased()) }
+        else { finishWord(sep: " ", correct: false, chosen: strip[i].text) }
+        autoCaps()
+        refresh()
+    }
+
+    // MARK: display
+
+    private func autoCaps() {
+        guard layer == .letters, shift != 2, cur.isEmpty else { return }
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        switch textDocumentProxy.autocapitalizationType ?? .sentences {
+        case .none: shift = 0
+        case .allCharacters: shift = 1
+        case .words: shift = (before.isEmpty || before.last == " " || before.last == "\n") ? 1 : 0
+        default:
+            let t = before.trimmingCharacters(in: .whitespaces)
+            let atStart = t.isEmpty || t.hasSuffix("\n") || ((t.hasSuffix(".") || t.hasSuffix("!") || t.hasSuffix("?")) && before.last == " ")
+            shift = atStart ? 1 : 0
+        }
+    }
+
+    private func refresh() {
+        if !cur.isEmpty {
+            let typed = cur
+            let all = suggestions(3).map { shape($0, typed) }
+            let list = Array(all.filter { $0 != typed }.prefix(2))
+            let willFix = brain.autocorrect && !all.isEmpty && all[0] != typed
+            strip = [StripItem(text: "“\(typed)”")] + list.enumerated().map { StripItem(text: $1, main: $0 == 0 && willFix) }
+        } else if let w = recent.last, w.canRevert {
+            strip = [StripItem(text: "“\(w.typed)”")]
+        } else {
+            strip = []
+        }
+        kv.setNeedsDisplay()
     }
 }

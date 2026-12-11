@@ -1,0 +1,50 @@
+name: Apple setup
+
+# One-time (and safe to repeat): checks the App Store Connect API key, registers the bundle IDs,
+# finds the app record, and makes an internal TestFlight group with you in it. See docs/APPLE-SETUP.md.
+on:
+  workflow_dispatch:
+    inputs:
+      tester_email:
+        description: Your Apple ID email (to add you as a TestFlight tester)
+        required: false
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the secrets are there
+        env:
+          A: ${{ secrets.ASC_KEY_ID }}
+          B: ${{ secrets.ASC_ISSUER_ID }}
+          C: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          D: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=""
+          [ -z "$A" ] && missing="$missing ASC_KEY_ID"
+          [ -z "$B" ] && missing="$missing ASC_ISSUER_ID"
+          [ -z "$C" ] && missing="$missing ASC_KEY_P8_BASE64"
+          [ -z "$D" ] && missing="$missing APPLE_TEAM_ID"
+          if [ -n "$missing" ]; then echo "::error::Missing repository secrets:$missing"; exit 1; fi
+
+      - name: Write API key
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Set up Apple account
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+          TESTER_EMAIL: ${{ inputs.tester_email }}
+        run: |
+          pip install --quiet pyjwt cryptography
+          python3 tools/apple_setup.py
+
+      - name: Remove API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"

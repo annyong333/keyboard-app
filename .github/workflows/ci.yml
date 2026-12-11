@@ -4,7 +4,7 @@ name: CI build
 # Proves the code builds without needing an Apple Developer account.
 on:
   push:
-    branches: [main]
+    paths-ignore: ['android/**', 'web/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
 jobs:
@@ -19,6 +19,13 @@ jobs:
 
       - name: Generate Xcode project
         run: xcodegen generate
+
+      - name: Unit tests (simulator)
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available | grep -m1 -E "^ +iPhone" | grep -oE "[0-9A-F-]{36}")
+          echo "Testing on simulator $UDID"
+          xcodebuild test             -project KeyboardApp.xcodeproj             -scheme TapKeyboardTests             -destination "id=$UDID"             -derivedDataPath build-tests             CODE_SIGNING_ALLOWED=NO | tail -40
 
       - name: Build (simulator, unsigned)
         run: |

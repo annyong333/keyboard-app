@@ -1,0 +1,57 @@
+import XCTest
+
+/// Same checks as the Android unit tests: the shared model and autocorrect behave identically on both phones.
+final class TapKeyboardTests: XCTestCase {
+    static let dict: WordList = {
+        let url = Bundle(for: TapKeyboardTests.self).url(forResource: "dictionary", withExtension: "json")!
+        return try! WordList(json: Data(contentsOf: url))
+    }()
+    let W = 390.0
+    var g: Geometry { Geometry.of(W) }
+    var p: Params { TapModel().params(g) }
+
+    /// Taps landing on the centres of the keys for `s`.
+    func taps(_ s: String) -> [Tap] { s.map { let k = g.byCh[$0]!; return Tap(x: k.cx, y: k.cy, w: W) } }
+    func best(_ s: String) -> String? { Autocorrect.suggest(Self.dict, taps(s), p, k: 1).first }
+
+    func testDictionaryLoads() { XCTAssertGreaterThan(Self.dict.freq.count, 30_000); XCTAssertTrue(Self.dict.has("the")) }
+    func testFixesANeighbourKeySlip() { XCTAssertEqual(best("thw"), "the") }
+    func testLeavesACorrectWordAlone() { for w in ["hello", "people", "because", "friend"] { XCTAssertEqual(best(w), w) } }
+    func testFixesASkippedLetter() { XCTAssertEqual(best("becuse"), "because") }
+
+    func testKeyCentresReadAsThatKey() {
+        for k in g.keys { XCTAssertEqual(g.standardHit(k.cx, k.cy).id, k.id) }
+        for c in "abcdefghijklmnopqrstuvwxyz" { let k = g.byCh[c]!; XCTAssertEqual(TapModel.decode(g, p, k.cx, k.cy, prev: " ").ch, c) }
+        let gg = Geometry.of(W, .letters, globe: true)
+        XCTAssertNotNil(gg.keys.first { $0.id == "globe" })
+    }
+
+    func testAlignHandlesAStrayTap() { XCTAssertEqual(Autocorrect.align("the", taps("thxe")), [0, 1, -1, 2]) }
+
+    func testLearningShiftsTheZone() {
+        let m = TapModel(), f = LetterPairs.index["f"]!, k = g.byCh["f"]!
+        for _ in 0..<30 { m.learn(f, 0, 8, m.params(g)) }
+        XCTAssertGreaterThan(m.params(g).z[f].my, 6)
+        // a tap low on f, which a plain keyboard reads as the c below it, is now read as f
+        XCTAssertEqual(TapModel.decode(g, p, k.cx, k.cy + 30, prev: " ").ch, "c")
+        XCTAssertEqual(TapModel.decode(g, m.params(g), k.cx, k.cy + 30, prev: " ").ch, "f")
+    }
+
+    func testModelSurvivesSaving() throws {
+        let m = TapModel(); m.learn(3, 1, 2, m.params(g))
+        let data = try JSONEncoder().encode(m.state)
+        let m2 = TapModel(); m2.state = try JSONDecoder().decode(ModelState.self, from: data)
+        XCTAssertEqual(m.sx[3], m2.sx[3], accuracy: 1e-9); XCTAssertEqual(m.gw, m2.gw, accuracy: 1e-9)
+    }
+
+    /// Suggestions run on every keystroke, so they must be quick (this test target is built optimised, like the app).
+    func testSuggestIsFastEnough() {
+        let pp = p, t = taps("keyboarf")
+        _ = Autocorrect.suggest(Self.dict, t, pp, k: 3)
+        let start = Date()
+        for _ in 0..<10 { _ = Autocorrect.suggest(Self.dict, t, pp, k: 3) }
+        let each = Date().timeIntervalSince(start) / 10
+        print("suggest took \(Int(each * 1000)) ms")
+        XCTAssertLessThan(each, 0.05)
+    }
+}
