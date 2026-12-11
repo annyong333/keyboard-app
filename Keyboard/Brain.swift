@@ -1,7 +1,8 @@
 import Foundation
 
-/// Everything the keyboard knows about you. It lives only in the keyboard's own storage on this phone: the keyboard
-/// doesn't ask for "Full Access", so iOS gives it no network and nothing you type can leave the device.
+/// Everything the keyboard knows about you. With Full Access on, it's saved in the folder the keyboard shares with the
+/// Thumbprint app, so the app can show your progress; without it, in the keyboard's own private folder. Either way it
+/// stays on this phone: Thumbprint has no internet code at all.
 final class Brain {
     static let shared = Brain()
 
@@ -9,21 +10,42 @@ final class Brain {
     private(set) var dict: WordList?
     private(set) var personal: [String] = []
     private var kept: [String: Int] = [:]
+    private var stats: [String: Int] = [:]
+    private var days: [String: DayStats] = [:]
+    private var recent: [String: [Pt]] = [:]
+    private var keyTaps = [Int](repeating: 0, count: 26)
+    private var keyErrors = [Int](repeating: 0, count: 26)
+    var width = 0.0
     private var unsaved = 0
-    private let defaults = UserDefaults.standard
+    private var lastReset = 0.0
+    /// True once a save to the shared folder has worked, meaning Full Access is on and the app can see the data.
+    private(set) var sharing = false
 
-    private struct Saved: Codable { var model: ModelState; var personal: [String]; var kept: [String: Int] }
+    private static let recentPerKey = 60
 
-    private var file: URL? {
+    private var localFile: URL? {
         guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("brain.json")
+        return dir.appendingPathComponent(Store.fileName)
     }
 
     private init() {
-        if let f = file, let data = try? Data(contentsOf: f), let s = try? JSONDecoder().decode(Saved.self, from: data) {
+        // Use whichever copy is newer: the shared one (Full Access) or the private one.
+        let shared = Store.load(Store.groupFile), local = Store.load(localFile)
+        let s = [shared, local].compactMap { $0 }.max { ($0.savedAt ?? .distantPast) < ($1.savedAt ?? .distantPast) }
+        if let s {
             model.state = s.model; personal = s.personal; kept = s.kept
+            stats = s.stats ?? [:]; days = s.days ?? [:]; recent = s.recent ?? [:]
+            if let t = s.keyTaps, t.count == 26 { keyTaps = t }
+            if let e = s.keyErrors, e.count == 26 { keyErrors = e }
+            width = s.width ?? 0
         }
+        // Counts from before the dashboard lived in the keyboard's own settings: bring them across once.
+        let old = UserDefaults.standard
+        for k in ["words", "corrections", "undos", "learned"] where stats[k] == nil && old.integer(forKey: k) > 0 {
+            stats[k] = old.integer(forKey: k)
+        }
+        lastReset = old.double(forKey: "lastReset")
         let words = personal
         DispatchQueue.global(qos: .userInitiated).async {
             guard let url = Bundle(for: Brain.self).url(forResource: "dictionary", withExtension: "json"),
@@ -33,13 +55,32 @@ final class Brain {
         }
     }
 
-    var autocorrect: Bool {
-        get { defaults.object(forKey: "autocorrect") as? Bool ?? true }
-        set { defaults.set(newValue, forKey: "autocorrect") }
+    /// Autocorrect on or off: set from the app (shared settings), defaulting to on.
+    var autocorrect: Bool { Store.shared?.object(forKey: "autocorrect") as? Bool ?? true }
+
+    /// The app asks for "forget what you learned" by stamping a time; the keyboard does it the next time it opens.
+    func checkReset() {
+        guard let t = Store.shared?.double(forKey: "resetRequested"), t > lastReset else { return }
+        lastReset = t; UserDefaults.standard.set(t, forKey: "lastReset")
+        model.reset(); stats = [:]; days = [:]; recent = [:]
+        keyTaps = [Int](repeating: 0, count: 26); keyErrors = keyTaps
+        save()
     }
 
-    func count(_ name: String, by n: Int = 1) { defaults.set(defaults.integer(forKey: name) + n, forKey: name) }
-    func stat(_ name: String) -> Int { defaults.integer(forKey: name) }
+    func count(_ name: String, by n: Int = 1) {
+        stats[name, default: 0] += n
+        let k = Store.dayKey()
+        var d = days[k] ?? DayStats()
+        switch name {
+        case "words": d.words += n
+        case "corrections": d.corrections += n
+        case "undos": d.undos += n
+        case "learned": d.learned += n
+        default: break
+        }
+        days[k] = d
+    }
+    func stat(_ name: String) -> Int { stats[name] ?? 0 }
 
     /// You undid a correction to keep this word; at 2 it joins your dictionary.
     func keptWord(_ w: String) {
@@ -50,12 +91,33 @@ final class Brain {
         changed()
     }
 
+    /// One tap the keyboard learned from: where it landed relative to the key, in key widths and heights.
+    func noteTap(_ c: Character, _ dx: Double, _ dy: Double) {
+        guard let i = LetterPairs.index[c], i < 26 else { return }
+        keyTaps[i] += 1
+        var list = recent[String(c)] ?? []
+        list.append(Pt(x: Float(dx), y: Float(dy)))
+        if list.count > Self.recentPerKey { list.removeFirst(list.count - Self.recentPerKey) }
+        recent[String(c)] = list
+    }
+
+    /// Autocorrect fixed a word: the letters you meant but missed.
+    func noteMistyped(typed: String, meant: String) {
+        let t = Array(typed.lowercased()), m = Array(meant.lowercased())
+        guard t.count == m.count else { return }
+        for (a, b) in zip(t, m) where a != b { if let i = LetterPairs.index[b], i < 26 { keyErrors[i] += 1 } }
+    }
+
     func learned(_ n: Int) { guard n > 0 else { return }; count("learned", by: n); unsaved += n; if unsaved >= 40 { save() } }
     func changed() { unsaved += 1; if unsaved >= 40 { save() } }
 
     func save() {
         unsaved = 0
-        guard let f = file, let data = try? JSONEncoder().encode(Saved(model: model.state, personal: personal, kept: kept)) else { return }
-        try? data.write(to: f, options: .atomic)
+        let s = Saved(model: model.state, personal: personal, kept: kept, stats: stats, days: days, recent: recent,
+                      keyTaps: keyTaps, keyErrors: keyErrors, width: width, savedAt: Date())
+        guard let data = Store.encode(s) else { return }
+        // Shared folder first (works only with Full Access); keep the private copy current too, as a fallback.
+        if let f = Store.groupFile, (try? data.write(to: f, options: .atomic)) != nil { sharing = true } else { sharing = false }
+        if let f = localFile { try? data.write(to: f, options: .atomic) }
     }
 }

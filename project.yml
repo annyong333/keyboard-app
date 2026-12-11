@@ -14,7 +14,11 @@ targets:
   KeyboardApp:
     type: application
     platform: iOS
-    sources: [App]
+    sources: [App, Keyboard/Core]   # the app reads the keyboard's saved learning, so it shares the model code
+    entitlements:
+      path: App/KeyboardApp.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.billroth.tapkeyboard]
     dependencies:
       - target: TapKeyboard
         embed: true
@@ -36,6 +40,10 @@ targets:
     type: app-extension
     platform: iOS
     sources: [Keyboard]
+    entitlements:
+      path: Keyboard/Keyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.billroth.tapkeyboard]
     info:
       path: Keyboard/Info.plist
       properties:
@@ -47,7 +55,7 @@ targets:
             IsASCIICapable: true
             PrefersRightToLeft: false
             PrimaryLanguage: en-US
-            RequestsOpenAccess: false
+            RequestsOpenAccess: true   # Full Access lets it share what it learns with the app (no internet code)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.billroth.tapkeyboard.keyboard
