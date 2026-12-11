@@ -1,8 +1,8 @@
 import Charts
 import SwiftUI
 
-/// Type the phrase shown, with the Thumbprint keyboard. Every phrase teaches the keyboard (it learns as you type, as
-/// it does everywhere), and the app scores you so you can watch your accuracy climb.
+/// Type the phrase shown, with the Thumbprint keyboard. Autocorrect is off in this box, so the score is how well the
+/// keyboard read your taps. Correct words teach the keyboard, as everywhere; watch your accuracy climb.
 struct PracticeView: View {
     @ObservedObject var insights: Insights
     @State private var index = Int.random(in: 0..<Self.phrases.count)
@@ -22,6 +22,9 @@ struct PracticeView: View {
                     Text(Self.phrases[index]).font(.title3.weight(.semibold)).padding(.vertical, 4)
                     TextField("Type it here with Thumbprint", text: $typed, axis: .vertical)
                         .focused($focused)
+                        // Autocorrect off here, so each word is scored on what your taps typed, not on autocorrect's fix.
+                        // Thumbprint obeys this, as it does in password and email boxes.
+                        .autocorrectionDisabled(true)
                         .submitLabel(.done)
                         .onSubmit(check)
                         .onChange(of: typed) { v in if v.hasSuffix("\n") { typed.removeLast(); check() } }
@@ -31,7 +34,7 @@ struct PracticeView: View {
                         Button("Skip") { next() }
                     }
                 } header: { Text("Type this") } footer: {
-                    Text("Use the Thumbprint keyboard (tap the globe key if another keyboard shows). Type naturally: autocorrect is on, just like everywhere else.")
+                    Text("Use the Thumbprint keyboard (tap the globe key if another keyboard shows). Autocorrect is off here, so the score shows how well Thumbprint reads your taps. Type at your normal speed and don't fix mistakes.")
                 }
 
                 if let r = last {
