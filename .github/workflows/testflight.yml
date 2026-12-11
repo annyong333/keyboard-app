@@ -13,7 +13,7 @@ on:
 
 jobs:
   upload:
-    runs-on: macos-latest
+    runs-on: macos-15-intel   # the Apple-silicon Mac pool kept running out of capacity
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
