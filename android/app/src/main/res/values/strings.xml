@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Tap Keyboard</string>
+    <string name="app_name">Thumbprint</string>
     <string name="subtype_en">English (US)</string>
 </resources>
