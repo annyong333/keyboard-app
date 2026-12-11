@@ -9,15 +9,16 @@ protocol KeyboardHost: AnyObject {
     var globe: Bool { get }
     var strip: [StripItem] { get }
     var dark: Bool { get }
-    /// Taps learned from so far, shown in the empty suggestion bar so you can see the keyboard learning.
-    var learnedTaps: Int { get }
-    /// When the keyboard last learned from a word: the thumbprint glows for a moment.
-    var lastLearned: Date { get }
+    /// The look picked in the app's Settings.
+    var theme: Theme { get }
     /// A finger landed at (x, y) points on a keyboard `w` points wide. Returns the key it was read as.
     func onTap(_ x: Double, _ y: Double, _ w: Double) -> Key?
     func onDeleteRepeat()
     func onStrip(_ i: Int)
+    /// The thumbprint button (top left): opens the Thumbprint app's Settings.
+    func onLogo()
 }
+
 
 /// Draws the suggestion strip and the keys, and reports where each finger lands.
 final class KeyboardView: UIView, UIInputViewAudioFeedback {
@@ -40,75 +41,52 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
 
     private var geometry: Geometry { Geometry.of(Double(bounds.width), host?.layer ?? .letters, globe: host?.globe ?? false) }
 
-    // Thumbprint colours: the app icon's blue-to-violet, a little deeper in dark mode.
-    private func backgroundColors(_ dark: Bool) -> [CGColor] {
-        dark ? [UIColor(red: 0.09, green: 0.11, blue: 0.33, alpha: 1).cgColor, UIColor(red: 0.24, green: 0.09, blue: 0.40, alpha: 1).cgColor]
-             : [UIColor(red: 0.15, green: 0.22, blue: 0.66, alpha: 1).cgColor, UIColor(red: 0.44, green: 0.19, blue: 0.75, alpha: 1).cgColor]
+    /// Width of the thumbprint button at the left of the suggestion bar.
+    static let logoW = 44.0
+
+    private func fill(_ ctx: CGContext, _ colors: [RGBA], _ r: CGRect) {
+        if colors.count >= 2, let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                                 colors: colors.map { UIColor(rgba: $0).cgColor } as CFArray, locations: [0, 1]) {
+            ctx.saveGState(); ctx.clip(to: r)
+            ctx.drawLinearGradient(g, start: r.origin, end: CGPoint(x: r.maxX, y: r.maxY), options: [])
+            ctx.restoreGState()
+        } else if let c = colors.first { UIColor(rgba: c).setFill(); UIRectFill(r) }
     }
 
     override func draw(_ rect: CGRect) {
         guard let host = host, bounds.width > 0, let ctx = UIGraphicsGetCurrentContext() else { return }
-        let dark = host.dark
-        if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: backgroundColors(dark) as CFArray, locations: [0, 1]) {
-            ctx.drawLinearGradient(grad, start: .zero, end: CGPoint(x: bounds.width, y: bounds.height), options: [])
-        }
-        let keyC = dark ? UIColor(white: 1, alpha: 0.22) : .white
-        let fnC = UIColor(white: 1, alpha: dark ? 0.10 : 0.24)
-        let hitC = dark ? UIColor(white: 1, alpha: 0.45) : UIColor(red: 0.80, green: 0.80, blue: 0.95, alpha: 1)
-        let textC: UIColor = dark ? .white : .black
-        let onBrand = UIColor.white
-        let subC = UIColor(white: 1, alpha: 0.75)
-        let shadowC = UIColor(white: 0, alpha: 0.28)
+        let pal = host.theme.palette(dark: host.dark)
+        fill(ctx, pal.bg, bounds)
+        if !pal.stripBg.isEmpty { fill(ctx, pal.stripBg, CGRect(x: 0, y: 0, width: bounds.width, height: Self.stripH)) }
 
-        // suggestion strip
-        let slot = bounds.width / 3
-        if host.strip.isEmpty {
-            // Nothing to suggest: show the thumbprint and how much it has learned. It glows just after it learns.
-            let glow = max(0, 1 - Date().timeIntervalSince(host.lastLearned) / 0.9)
-            let n = host.learnedTaps
-            let note = n == 0 ? "Thumbprint learns as you type" : "Learned from \(n.formatted()) taps"
-            let font = UIFont.systemFont(ofSize: 15, weight: .medium)
-            let tw = (note as NSString).size(withAttributes: [.font: font]).width
-            let gs = 22.0 + 6 * glow
-            let x0 = (bounds.width - (tw + 30)) / 2
-            Thumbprint.draw(in: CGRect(x: x0 + 11 - gs / 2, y: Self.stripH / 2 - gs / 2, width: gs, height: gs),
-                            color: UIColor(white: 1, alpha: 0.75 + 0.25 * glow))
-            (note as NSString).draw(at: CGPoint(x: x0 + 30, y: (Self.stripH - font.lineHeight) / 2),
-                                    withAttributes: [.font: font, .foregroundColor: subC])
-            if glow > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.setNeedsDisplay() } }
-        }
+        // suggestion bar: the thumbprint button, then up to three suggestions
+        Thumbprint.draw(in: CGRect(x: Self.logoW / 2 - 11, y: Self.stripH / 2 - 11, width: 22, height: 22), color: UIColor(rgba: pal.mark))
+        let x0 = Self.logoW, slot = (bounds.width - x0) / 3
+        let sub = UIColor(rgba: pal.stripText)
         for (i, item) in host.strip.prefix(3).enumerated() {
             let font = item.main ? UIFont.boldSystemFont(ofSize: 17) : UIFont.systemFont(ofSize: 17)
             let para = NSMutableParagraphStyle(); para.alignment = .center; para.lineBreakMode = .byTruncatingTail
-            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: item.main ? onBrand : subC, .paragraphStyle: para]
-            let r = CGRect(x: slot * CGFloat(i) + 6, y: (Self.stripH - font.lineHeight) / 2, width: slot - 12, height: font.lineHeight)
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: item.main ? UIColor(rgba: pal.stripMain) : sub, .paragraphStyle: para]
+            let r = CGRect(x: x0 + slot * CGFloat(i) + 4, y: (Self.stripH - font.lineHeight) / 2, width: slot - 8, height: font.lineHeight)
             (item.text as NSString).draw(in: r, withAttributes: attrs)
-            if i > 0 { UIColor(white: 1, alpha: 0.35).setFill(); UIRectFill(CGRect(x: slot * CGFloat(i), y: 12, width: 0.5, height: Self.stripH - 24)) }
+            if i > 0 { sub.withAlphaComponent(0.4).setFill(); UIRectFill(CGRect(x: x0 + slot * CGFloat(i), y: 12, width: 0.5, height: Self.stripH - 24)) }
         }
 
         let now = Date()
         for k in geometry.keys {
             let r = CGRect(x: k.x, y: Self.stripH + k.y, width: k.w, height: k.h)
-            let isFn = k.kind == .fn && !(k.id == "shift" && host.shift > 0)
-            if !isFn { shadowC.setFill(); UIBezierPath(roundedRect: r.offsetBy(dx: 0, dy: 1), cornerRadius: 6).fill() }
-            ((lit[k.id] ?? .distantPast) > now ? hitC : isFn ? fnC : keyC).setFill()
-            UIBezierPath(roundedRect: r, cornerRadius: 6).fill()
-            let color = isFn ? onBrand : textC
-            if k.kind == .space {
-                // The space bar carries the brand, so it's always clear which keyboard is up.
-                let label = "Thumbprint", font = UIFont.systemFont(ofSize: 14, weight: .medium)
-                let tc = dark ? UIColor(white: 1, alpha: 0.6) : UIColor(red: 0.35, green: 0.30, blue: 0.65, alpha: 1)
-                let tw = (label as NSString).size(withAttributes: [.font: font]).width
-                let gs = 16.0, x0 = r.midX - (tw + gs + 6) / 2
-                Thumbprint.draw(in: CGRect(x: x0, y: r.midY - gs / 2, width: gs, height: gs), color: tc)
-                (label as NSString).draw(at: CGPoint(x: x0 + gs + 6, y: r.midY - font.lineHeight / 2), withAttributes: [.font: font, .foregroundColor: tc])
-                continue
-            }
+            let isRet = k.id == "ret"
+            let isFn = k.kind == .fn && !isRet && !(k.id == "shift" && host.shift > 0)
+            if !isFn && !isRet { UIColor(rgba: pal.shadow).setFill(); UIBezierPath(roundedRect: r.offsetBy(dx: 0, dy: 1), cornerRadius: 5).fill() }
+            let base = isRet ? pal.ret : isFn ? pal.fn : pal.key
+            UIColor(rgba: (lit[k.id] ?? .distantPast) > now ? pal.hit : base).setFill()
+            UIBezierPath(roundedRect: r, cornerRadius: 5).fill()
             var label = k.label
             if k.kind == .letter && host.shift > 0 { label = label.uppercased() }
             if k.id == "shift" && host.shift == 2 { label = "⇪" }
             let size: CGFloat = k.kind == .letter ? 23 : k.kind == .sym ? 21 : (k.id == "shift" || k.id == "del") ? 21 : 15
             let font = UIFont.systemFont(ofSize: size)
+            let color = UIColor(rgba: isRet ? pal.retText : isFn ? pal.fnText : pal.keyText)
             let para = NSMutableParagraphStyle(); para.alignment = .center
             let lr = CGRect(x: r.minX, y: r.midY - font.lineHeight / 2, width: r.width, height: font.lineHeight)
             (label as NSString).draw(in: lr, withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: para])
@@ -120,7 +98,9 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
         for t in touches {
             let p = t.location(in: self)
             if Double(p.y) < Self.stripH {
-                host.onStrip(min(2, max(0, Int(p.x / (bounds.width / 3)))))
+                if Double(p.x) < Self.logoW { host.onLogo(); continue }
+                let slot = (Double(bounds.width) - Self.logoW) / 3
+                host.onStrip(min(2, max(0, Int((Double(p.x) - Self.logoW) / slot))))
                 continue
             }
             guard let k = host.onTap(Double(p.x), Double(p.y) - Self.stripH, Double(bounds.width)) else { continue }
