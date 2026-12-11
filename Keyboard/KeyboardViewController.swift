@@ -63,6 +63,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        brain.checkReset()
         startField()
     }
 
@@ -233,7 +234,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         let corrected = shown != typed && chosen == nil
         let asTyped = shape(typed.lowercased(), typed, prev)
         let revertTo = asTyped.lowercased() != shown.lowercased() && asTyped.lowercased() != typed.lowercased() ? asTyped : typed
-        if corrected { brain.count("corrections") }
+        if corrected { brain.count("corrections"); brain.noteMistyped(typed: typed, meant: shown) }
         brain.count("words")
         if shown != typed {
             for _ in 0..<typed.count { proxy.deleteBackward() }
@@ -265,6 +266,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
                 if Autocorrect.far(t, ch) { continue }
                 let g = Geometry.of(t.w), o = Geometry.offset(g.byCh[ch]!, t.x, t.y)
                 model.learn(LetterPairs.index[ch]!, o.dx, o.dy, model.params(g))
+                brain.noteTap(ch, o.dx / g.px, o.dy / g.py)
+                brain.width = t.w
                 n += 1
             }
         }
