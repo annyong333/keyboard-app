@@ -8,10 +8,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     /// A finished word, kept until the next one so it can still be undone.
     private final class Word {
         let taps: [Tap], typed: String, shown: String, sep: String, corrected: Bool
+        /// What backspace puts back: what you typed, with its apostrophe if it needs one ("im" → "I'm").
+        let revertTo: String
         var canRevert: Bool, reverted = false, settled = false
-        init(taps: [Tap], typed: String, shown: String, sep: String, corrected: Bool) {
+        init(taps: [Tap], typed: String, shown: String, sep: String, corrected: Bool, revertTo: String) {
             self.taps = taps; self.typed = typed; self.shown = shown; self.sep = sep; self.corrected = corrected
-            canRevert = corrected
+            self.revertTo = revertTo; canRevert = corrected
         }
     }
 
@@ -174,12 +176,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         if let w = recent.last, w.canRevert {
             let inserted = w.shown + w.sep
             if (proxy.documentContextBeforeInput ?? "").hasSuffix(inserted) {
-                // Undo the correction: put back exactly what you typed.
+                // Undo the correction: put back what you typed.
                 for _ in 0..<inserted.count { proxy.deleteBackward() }
-                proxy.insertText(w.typed + w.sep)
+                proxy.insertText(w.revertTo + w.sep)
                 w.reverted = true; w.canRevert = false
                 brain.count("undos")
-                brain.keptWord(w.typed.lowercased())
+                if w.revertTo == w.typed { brain.keptWord(w.typed.lowercased()) }
                 return
             }
         }
@@ -204,9 +206,16 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         return Autocorrect.suggest(d, curTaps, p, k: k)
     }
 
-    /// How a dictionary word should appear, given how you typed it (capitals, apostrophes).
-    private func shape(_ word: String, _ typed: String) -> String {
-        var s = Autocorrect.contractions[word] ?? word
+    /// The word before the one being typed, lowercased; nil at the start of a sentence.
+    private func previousWord() -> String? {
+        var before = textDocumentProxy.documentContextBeforeInput ?? ""
+        if !cur.isEmpty && before.hasSuffix(cur) { before.removeLast(cur.count) }
+        return Contractions.previousWord(before)
+    }
+
+    /// How a dictionary word should appear, given how you typed it (capitals) and the word before it (apostrophes).
+    private func shape(_ word: String, _ typed: String, _ prev: String?) -> String {
+        var s = Contractions.spell(word, prev: prev)
         if typed.count > 1 && typed.allSatisfy({ $0.isUppercase }) { s = s.uppercased() }
         else if let f = typed.first, f.isUppercase { s = s.prefix(1).uppercased() + s.dropFirst() }
         return s
@@ -215,10 +224,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     private func finishWord(sep: String, correct: Bool, chosen: String? = nil) {
         let proxy = textDocumentProxy
         let typed = cur
+        let prev = previousWord()
         var shown = typed
         if let c = chosen { shown = c }
-        else if correct && wordFeatures && brain.autocorrect, let best = suggestions(1).first { shown = shape(best, typed) }
+        else if correct && wordFeatures && brain.autocorrect, let best = suggestions(1).first { shown = shape(best, typed, prev) }
         let corrected = shown != typed && chosen == nil
+        let asTyped = shape(typed.lowercased(), typed, prev)
+        let revertTo = asTyped.lowercased() != shown.lowercased() && asTyped.lowercased() != typed.lowercased() ? asTyped : typed
         if corrected { brain.count("corrections") }
         brain.count("words")
         if shown != typed {
@@ -227,7 +239,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         } else {
             proxy.insertText(sep)
         }
-        recent.append(Word(taps: curTaps, typed: typed, shown: shown, sep: sep, corrected: corrected))
+        recent.append(Word(taps: curTaps, typed: typed, shown: shown, sep: sep, corrected: corrected, revertTo: revertTo))
         cur = ""; curTaps = []
         justSpaced = sep == " "
         settle(keep: 1)
@@ -290,8 +302,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
 
     private func refresh() {
         if !cur.isEmpty {
-            let typed = cur
-            let all = suggestions(3).map { shape($0, typed) }
+            let typed = cur, prev = previousWord()
+            let raw = suggestions(3)
+            var all = raw.map { shape($0, typed, prev) }
+            // A word that can go either way ("its" / "it's"): offer the other spelling too. ("" as the previous word
+            // means "mid-sentence, no hint", so the alternative is spelled exactly as given.)
+            if let top = raw.first, let alt = Contractions.alternative(top, prev: prev) {
+                let a = shape(alt, typed, ""); if !all.contains(a) { all.insert(a, at: min(1, all.count)) }
+            }
             let list = Array(all.filter { $0 != typed }.prefix(2))
             let willFix = brain.autocorrect && !all.isEmpty && all[0] != typed
             strip = [StripItem(text: "“\(typed)”")] + list.enumerated().map { StripItem(text: $1, main: $0 == 0 && willFix) }

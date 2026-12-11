@@ -44,6 +44,27 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertEqual(m.sx[3], m2.sx[3], accuracy: 1e-9); XCTAssertEqual(m.gw, m2.gw, accuracy: 1e-9)
     }
 
+    // Apostrophe words (Bill's first real-phone test: "im" became "in", and "its" never became "it's").
+    func testImIsNotReadAsIn() {
+        var t = taps("im")
+        let m = g.byCh["m"]!, n = g.byCh["n"]!
+        t[1] = Tap(x: m.cx + 0.3 * (n.cx - m.cx), y: m.cy, w: W)      // the m tap leans toward n
+        XCTAssertEqual(Autocorrect.suggest(Self.dict, t, p, k: 1).first, "im")
+        XCTAssertEqual(Contractions.spell("im", prev: "so"), "I'm")
+        XCTAssertEqual(best("in"), "in")
+        for w in ["yes", "is", "it", "well", "were", "dont", "its"] { XCTAssertEqual(best(w), w) }
+    }
+
+    func testItsDependsOnTheWordBefore() {
+        XCTAssertEqual(Contractions.spell("its", prev: nil), "it's")        // start of a sentence
+        XCTAssertEqual(Contractions.spell("its", prev: "think"), "it's")
+        XCTAssertEqual(Contractions.spell("its", prev: "on"), "its")        // "on its own"
+        XCTAssertEqual(Contractions.alternative("its", prev: "on"), "it's")
+        XCTAssertEqual(Contractions.previousWord("Hello. "), nil)
+        XCTAssertEqual(Contractions.previousWord("I think "), "think")
+        XCTAssertEqual(Contractions.previousWord("yes, "), "")
+    }
+
     /// Suggestions run on every keystroke, so they must be quick (this test target is built optimised, like the app).
     func testSuggestIsFastEnough() {
         let pp = p, t = taps("keyboarf")

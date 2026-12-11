@@ -1,0 +1,61 @@
+package com.annyong.tapkeyboard
+
+/**
+ * Words with apostrophes. The dictionary stores them without (you type "im", not "i'm"), and its counts for them are
+ * far too low because apostrophe words were split up when it was built. So: give them realistic counts, always add
+ * the apostrophe where the plain spelling isn't a real word, and decide by the word before it where it is ("its",
+ * "lets", "ill", "id"). Kept identical to the iPhone copy in Contractions.swift.
+ */
+object Contractions {
+    /** Always spelled with an apostrophe. */
+    val ALWAYS = mapOf(
+        "i" to "I", "im" to "I'm", "ive" to "I've", "dont" to "don't", "cant" to "can't", "wont" to "won't", "didnt" to "didn't",
+        "doesnt" to "doesn't", "isnt" to "isn't", "wasnt" to "wasn't", "arent" to "aren't", "werent" to "weren't",
+        "couldnt" to "couldn't", "wouldnt" to "wouldn't", "shouldnt" to "shouldn't", "havent" to "haven't", "hasnt" to "hasn't",
+        "hadnt" to "hadn't", "aint" to "ain't", "youre" to "you're", "theyre" to "they're", "youll" to "you'll",
+        "theyll" to "they'll", "itll" to "it'll", "thatll" to "that'll", "youve" to "you've", "weve" to "we've",
+        "theyve" to "they've", "youd" to "you'd", "hes" to "he's", "shes" to "she's", "thats" to "that's", "whats" to "what's",
+        "theres" to "there's", "heres" to "here's", "wheres" to "where's", "whos" to "who's", "wouldve" to "would've",
+        "couldve" to "could've", "shouldve" to "should've",
+    )
+
+    /** Real words that are usually a contraction at the start of a sentence or after these words. */
+    val CONTEXTUAL: Map<String, Pair<String, Set<String>>> = mapOf(
+        "its" to ("it's" to setOf("and", "but", "so", "think", "know", "because", "cause", "cuz", "guess", "hope", "sure", "maybe",
+            "if", "when", "now", "yes", "yeah", "oh", "ok", "okay", "said", "thought", "since", "hey", "lol")),
+        "lets" to ("let's" to setOf("so", "ok", "okay", "then", "now", "and", "but", "yes", "yeah", "oh", "come", "well")),
+        "ill" to ("I'll" to setOf("and", "but", "so", "then", "maybe", "think", "guess", "yes", "yeah", "ok", "okay", "sure", "oh", "probably")),
+        "id" to ("I'd" to setOf("and", "but", "so", "think", "guess", "yes", "yeah", "ok", "okay", "oh", "say", "honestly")),
+    )
+
+    /** How common each is (same scale as the dictionary: a log share of all words). Used when higher than the dictionary's. */
+    val FREQUENCY = mapOf(
+        "im" to -5.0, "its" to -5.5, "dont" to -5.5, "thats" to -5.5, "ive" to -6.0, "cant" to -6.0, "whats" to -6.0, "youre" to -6.0,
+        "didnt" to -6.0, "wont" to -6.5, "doesnt" to -6.5, "isnt" to -6.5, "wasnt" to -6.5, "theyre" to -6.5, "theres" to -6.5,
+        "lets" to -6.5, "ill" to -6.5, "id" to -6.5, "hes" to -7.0, "shes" to -7.0, "heres" to -7.0, "youll" to -7.0, "arent" to -7.0,
+        "couldnt" to -7.0, "wouldnt" to -7.0, "havent" to -7.0, "youve" to -7.5, "weve" to -7.5, "wheres" to -7.5, "whos" to -7.5,
+        "shouldnt" to -7.5, "hasnt" to -7.5, "theyll" to -8.0, "theyve" to -8.0, "youd" to -8.0, "aint" to -8.0, "werent" to -8.0,
+        "hadnt" to -8.5, "itll" to -8.5, "thatll" to -9.0, "wouldve" to -9.0, "couldve" to -9.0, "shouldve" to -9.0,
+    )
+
+    /** The spelling of a dictionary word, given the word before it (null at the start of a sentence). */
+    fun spell(w: String, prev: String?): String {
+        ALWAYS[w]?.let { return it }
+        val c = CONTEXTUAL[w]
+        if (c != null && (prev == null || prev in c.second)) return c.first
+        return w
+    }
+
+    /** The other spelling of a word that can go either way ("its" ↔ "it's"), to offer in the suggestion bar. */
+    fun alternative(w: String, prev: String?): String? {
+        val c = CONTEXTUAL[w] ?: return null
+        return if (spell(w, prev) == w) c.first else w
+    }
+
+    /** The word before the cursor, lowercased, or null at the start of a sentence. [before] is the text before the word. */
+    fun previousWord(before: String): String? {
+        val t = before.trimEnd(' ', '\t')
+        if (t.isEmpty() || t.endsWith("\n") || t.endsWith(".") || t.endsWith("!") || t.endsWith("?")) return null
+        return t.takeLastWhile { it.isLetter() || it == '\'' }.lowercase()
+    }
+}

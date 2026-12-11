@@ -17,6 +17,8 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     /** A finished word, kept until the next one so it can still be undone. */
     private class Word(
         val taps: List<Tap>, val typed: String, val shown: String, val sep: String, val corrected: Boolean,
+        /** What backspace puts back: what you typed, with its apostrophe if it needs one ("im" → "I'm"). */
+        val revertTo: String,
     ) {
         var canRevert = corrected
         var reverted = false
@@ -187,12 +189,12 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         if (w != null && w.canRevert) {
             val inserted = w.shown + w.sep
             if (ic.getTextBeforeCursor(inserted.length, 0)?.toString() == inserted) {
-                // Undo the correction: put back exactly what you typed.
+                // Undo the correction: put back what you typed.
                 ic.deleteSurroundingText(inserted.length, 0)
-                ic.commitText(w.typed + w.sep, 1)
+                ic.commitText(w.revertTo + w.sep, 1)
                 w.reverted = true; w.canRevert = false
                 Brain.count("undos")
-                Brain.keptWord(w.typed.lowercase())
+                if (w.revertTo == w.typed) Brain.keptWord(w.typed.lowercase())
                 return
             }
         }
@@ -217,9 +219,16 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     private val plainCache = HashMap<Float, Params>()
     private fun plain(w: Float) = plainCache.getOrPut(Math.round(w).toFloat()) { plainModel.params(Geometry.of(w)) }
 
-    /** How a dictionary word should appear, given how you typed it (capitals, apostrophes). */
-    private fun shape(word: String, typed: String): String {
-        var s = Autocorrect.CONTRACTIONS[word] ?: word
+    /** The word before the one being typed, lowercased; null at the start of a sentence. */
+    private fun previousWord(): String? {
+        var before = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString() ?: ""
+        if (cur.isNotEmpty() && before.endsWith(cur)) before = before.dropLast(cur.length)
+        return Contractions.previousWord(before)
+    }
+
+    /** How a dictionary word should appear, given how you typed it (capitals) and the word before it (apostrophes). */
+    private fun shape(word: String, typed: String, prev: String?): String {
+        var s = Contractions.spell(word, prev)
         if (typed.length > 1 && typed.all { it.isUpperCase() }) s = s.uppercase()
         else if (typed.isNotEmpty() && typed[0].isUpperCase()) s = s.replaceFirstChar { it.uppercaseChar() }
         return s
@@ -228,17 +237,20 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     private fun finishWord(sep: String, correct: Boolean, chosen: String? = null) {
         val ic = currentInputConnection ?: return
         val typed = cur.toString()
+        val prev = previousWord()
         var shown = typed
         if (chosen != null) shown = chosen
         else if (correct && wordFeatures && Brain.autocorrect) {
             val best = suggestions(1).firstOrNull()
-            if (best != null) shown = shape(best, typed)
+            if (best != null) shown = shape(best, typed, prev)
         }
         val corrected = shown != typed && chosen == null
+        val asTyped = shape(typed.lowercase(), typed, prev)
+        val revertTo = if (!asTyped.equals(shown, true) && !asTyped.equals(typed, true)) asTyped else typed
         if (corrected) Brain.count("corrections")
         Brain.count("words")
         ic.commitText(shown + sep, 1)
-        recent.add(Word(ArrayList(curTaps), typed, shown, sep, corrected))
+        recent.add(Word(ArrayList(curTaps), typed, shown, sep, corrected, revertTo))
         cur.clear(); curTaps.clear()
         justSpaced = sep == " "
         settle(1)
@@ -301,8 +313,13 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     private fun refresh() {
         strip = when {
             cur.isNotEmpty() -> {
-                val typed = cur.toString()
-                val all = suggestions(3).map { shape(it, typed) }
+                val typed = cur.toString(); val prev = previousWord()
+                val raw = suggestions(3)
+                val all = raw.map { shape(it, typed, prev) }.toMutableList()
+                // A word that can go either way ("its" / "it's"): offer the other spelling too. ("" as the previous
+                // word means "mid-sentence, no hint", so the alternative is spelled exactly as given.)
+                val alt = raw.firstOrNull()?.let { Contractions.alternative(it, prev) }
+                if (alt != null) { val a = shape(alt, typed, ""); if (a !in all) all.add(minOf(1, all.size), a) }
                 val list = all.filter { it != typed }.take(2)
                 val willFix = Brain.autocorrect && all.isNotEmpty() && all[0] != typed
                 listOf(StripItem("“$typed”")) + list.mapIndexed { i, s -> StripItem(s, main = i == 0 && willFix) }
