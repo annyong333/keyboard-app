@@ -38,6 +38,14 @@ jobs:
           [ -z "$G" ] && missing="$missing IOS_PROFILE_KEYBOARD_B64"
           if [ -n "$missing" ]; then echo "::error::Missing repository secrets:$missing"; exit 1; fi
 
+      # Apple only accepts uploads built with the newest Xcode; pick the newest one installed on the runner.
+      - name: Use the newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          XC=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
