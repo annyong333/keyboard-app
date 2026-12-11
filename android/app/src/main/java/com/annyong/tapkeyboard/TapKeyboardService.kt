@@ -37,6 +37,8 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     override var layer = Layer.LETTERS
     override var shift = 0                     // 0 off, 1 next letter only, 2 caps lock
     override var strip: List<StripItem> = emptyList()
+    override val learnedTaps get() = Brain.stat("learned")
+    override var lastLearned = 0L
 
     override fun onCreate() { super.onCreate(); Brain.start(this) }
 
@@ -281,6 +283,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         }
         while (recent.size > 3) recent.removeAt(0)
         Brain.learned(n)
+        if (n > 0) lastLearned = android.os.SystemClock.uptimeMillis()
     }
 
     override fun onStrip(i: Int) {

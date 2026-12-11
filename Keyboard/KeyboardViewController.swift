@@ -31,6 +31,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     private(set) var shift = 0           // 0 off, 1 next letter only, 2 caps lock
     private(set) var strip: [StripItem] = []
     var globe: Bool { needsInputModeSwitchKey }
+    var learnedTaps: Int { brain.stat("learned") }
+    private(set) var lastLearned = Date.distantPast
     var dark: Bool { textDocumentProxy.keyboardAppearance == .dark || traitCollection.userInterfaceStyle == .dark }
 
     /// Off in password, email and web-address fields, and wherever the app turns autocorrection off.
@@ -268,6 +270,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         }
         while recent.count > 3 { recent.removeFirst() }
         brain.learned(n)
+        if n > 0 { lastLearned = Date() }
     }
 
     func onStrip(_ i: Int) {
