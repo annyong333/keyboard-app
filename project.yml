@@ -24,6 +24,7 @@ targets:
         CFBundleDisplayName: Thumbprint
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiresFullScreen: true   # portrait only; without this Apple wants every orientation for iPad multitasking
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
