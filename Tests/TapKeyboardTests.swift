@@ -44,7 +44,14 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertEqual(m.sx[3], m2.sx[3], accuracy: 1e-9); XCTAssertEqual(m.gw, m2.gw, accuracy: 1e-9)
     }
 
+    /// Suggestions run on every keystroke, so they must be quick (this test target is built optimised, like the app).
     func testSuggestIsFastEnough() {
-        measure { _ = Autocorrect.suggest(Self.dict, taps("keyboarf"), p, k: 3) }
+        let pp = p, t = taps("keyboarf")
+        _ = Autocorrect.suggest(Self.dict, t, pp, k: 3)
+        let start = Date()
+        for _ in 0..<10 { _ = Autocorrect.suggest(Self.dict, t, pp, k: 3) }
+        let each = Date().timeIntervalSince(start) / 10
+        print("suggest took \(Int(each * 1000)) ms")
+        XCTAssertLessThan(each, 0.05)
     }
 }

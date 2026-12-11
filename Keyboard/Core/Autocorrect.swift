@@ -3,10 +3,13 @@ import Foundation
 /// One tap, in points, on a keyboard `w` points wide.
 struct Tap { let x: Double, y: Double, w: Double }
 
+/// One dictionary word, kept ready for fast scoring: its letters as 0-25 and how common it is.
+struct Entry { let word: String; let codes: [UInt8]; let lp: Double }
+
 /// About 38,600 everyday English words with how common each is (a log share of all words).
 final class WordList {
     private(set) var freq: [String: Double] = [:]
-    private(set) var byLen: [Int: [String]] = [:]
+    private(set) var byLen: [Int: [Entry]] = [:]
     private let lock = NSLock()
 
     init(json: Data) throws {
@@ -19,10 +22,10 @@ final class WordList {
             for w in words.split(separator: " ") {
                 let s = String(w)
                 freq[s] = lp
-                byLen[s.count, default: []].append(s)
+                byLen[s.utf8.count, default: []].append(Entry(word: s, codes: s.utf8.map { $0 &- 97 }, lp: lp))
             }
         }
-        for (n, list) in byLen { byLen[n] = list.sorted { freq[$0]! > freq[$1]! } }   // common words first
+        for (n, list) in byLen { byLen[n] = list.sorted { $0.lp > $1.lp } }   // common words first
     }
 
     func has(_ w: String) -> Bool { lock.lock(); defer { lock.unlock() }; return freq[w] != nil }
@@ -32,7 +35,7 @@ final class WordList {
         lock.lock(); defer { lock.unlock() }
         guard freq[w] == nil else { return }
         freq[w] = -8
-        byLen[w.count, default: []].insert(w, at: 0)
+        byLen[w.utf8.count, default: []].insert(Entry(word: w, codes: w.utf8.map { $0 &- 97 }, lp: -8), at: 0)
     }
 
     func withLock<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
@@ -47,40 +50,40 @@ enum Autocorrect {
     private static let maxEdit = 2
     private static let letters: [Character] = Array("abcdefghijklmnopqrstuvwxyz")
 
-    /// Log-density of each tap under each letter's zone (taps x 26), plus column 26: a tap landing anywhere at random.
-    static func tapTable(_ taps: [Tap], _ p: Params) -> [[Double]] {
-        taps.map { t in
+    /// Log-density of each tap under each letter's zone, flattened: row i holds 27 values, the last being
+    /// a tap landing anywhere at random.
+    static func tapTable(_ taps: [Tap], _ p: Params) -> [Double] {
+        var T = [Double](repeating: 0, count: taps.count * 27)
+        for (i, t) in taps.enumerated() {
             let g = Geometry.of(t.w)
-            var row = [Double](repeating: 0, count: 27)
             for c in 0..<26 {
                 let q = p.z[c], o = Geometry.offset(g.byCh[letters[c]]!, t.x, t.y)
-                row[c] = -(pow(o.dx - q.mx, 2) / (2 * q.vx) + pow(o.dy - q.my, 2) / (2 * q.vy)) - log(2 * Double.pi * sqrt(q.vx * q.vy))
+                T[i * 27 + c] = -(pow(o.dx - q.mx, 2) / (2 * q.vx) + pow(o.dy - q.my, 2) / (2 * q.vy)) - log(2 * Double.pi * sqrt(q.vx * q.vy))
             }
-            row[26] = -log(g.W * g.height)
-            return row
+            T[i * 27 + 26] = -log(g.W * g.height)
         }
+        return T
     }
 
-    private static var buf: [Double] = []
-
-    static func fitWord(_ T: [[Double]], _ word: String) -> Double {
-        let cc = word.utf8.map { Int($0) - 97 }
-        let n = T.count, m = cc.count, M = m + 1
-        if buf.count < (n + 1) * M { buf = [Double](repeating: 0, count: (n + 1) * M * 2) }
-        return buf.withUnsafeMutableBufferPointer { D -> Double in
-            for i in 0...n {
-                for j in 0...m {
-                    if i == 0 && j == 0 { D[0] = 0; continue }
-                    var v = -Double.infinity
-                    if i > 0 && j > 0 { v = D[(i - 1) * M + j - 1] + T[i - 1][cc[j - 1]] }
-                    if j > 0 { v = max(v, D[i * M + j - 1] + skip) }
-                    if i > 0 { v = max(v, D[(i - 1) * M + j] + extra + T[i - 1][26]) }
-                    if i > 1 && j > 1 { v = max(v, D[(i - 2) * M + j - 2] + T[i - 2][cc[j - 1]] + T[i - 1][cc[j - 2]] + swapCost) }
-                    D[i * M + j] = v
+    /// Best way to line the taps up with the word's letters (log-probability). D is scratch space.
+    @inline(__always)
+    private static func fit(_ T: UnsafePointer<Double>, _ n: Int, _ cc: UnsafeBufferPointer<UInt8>, _ D: UnsafeMutablePointer<Double>) -> Double {
+        let m = cc.count, M = m + 1
+        for i in 0...n {
+            for j in 0...m {
+                if i == 0 && j == 0 { D[0] = 0; continue }
+                var v = -Double.infinity
+                if i > 0 && j > 0 { v = D[(i - 1) * M + j - 1] + T[(i - 1) * 27 + Int(cc[j - 1])] }
+                if j > 0 { let u = D[i * M + j - 1] + skip; if u > v { v = u } }
+                if i > 0 { let u = D[(i - 1) * M + j] + extra + T[(i - 1) * 27 + 26]; if u > v { v = u } }
+                if i > 1 && j > 1 {
+                    let u = D[(i - 2) * M + j - 2] + T[(i - 2) * 27 + Int(cc[j - 1])] + T[(i - 1) * 27 + Int(cc[j - 2])] + swapCost
+                    if u > v { v = u }
                 }
+                D[i * M + j] = v
             }
-            return D[n * M + m]
         }
+        return D[n * M + m]
     }
 
     /// Best few dictionary words for a run of taps, best first.
@@ -92,17 +95,21 @@ enum Autocorrect {
         // No word can fit better than every tap landing on its best letter: once even that plus a word's
         // frequency can't beat the k-th best so far, rarer words of that length are skipped.
         var best = 0.0
-        for row in T { var m = extra + row[26]; for c in 0..<26 where row[c] > m { m = row[c] }; best += m }
-        dict.withLock {
-            for len in max(1, n - maxEdit)...(n + maxEdit) {
-                guard let list = dict.byLen[len] else { continue }
-                for w in list {
-                    let fr = freqWeight * dict.freq[w]!
-                    if out.count >= k && best + fr < out[out.count - 1].1 { break }
-                    let s = fitWord(T, w) + fr
-                    if out.count < k || s > out[out.count - 1].1 {
-                        out.append((w, s)); out.sort { $0.1 > $1.1 }
-                        if out.count > k { out.removeLast() }
+        for i in 0..<n { var m = extra + T[i * 27 + 26]; for c in 0..<26 where T[i * 27 + c] > m { m = T[i * 27 + c] }; best += m }
+        let D = UnsafeMutablePointer<Double>.allocate(capacity: (n + 1) * (n + maxEdit + 1))
+        defer { D.deallocate() }
+        T.withUnsafeBufferPointer { Tp in
+            dict.withLock {
+                for len in max(1, n - maxEdit)...(n + maxEdit) {
+                    guard let list = dict.byLen[len] else { continue }
+                    for e in list {
+                        let fr = freqWeight * e.lp
+                        if out.count >= k && best + fr < out[out.count - 1].1 { break }
+                        let s = e.codes.withUnsafeBufferPointer { fit(Tp.baseAddress!, n, $0, D) } + fr
+                        if out.count < k || s > out[out.count - 1].1 {
+                            out.append((e.word, s)); out.sort { $0.1 > $1.1 }
+                            if out.count > k { out.removeLast() }
+                        }
                     }
                 }
             }

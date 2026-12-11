@@ -59,6 +59,7 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.billroth.tapkeyboard.tests
+        SWIFT_OPTIMIZATION_LEVEL: -O   # time things the way the real keyboard runs
 
 schemes:
   KeyboardApp:

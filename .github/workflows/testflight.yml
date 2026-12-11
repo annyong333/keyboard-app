@@ -1,7 +1,7 @@
 name: TestFlight upload
 
-# UNTESTED until the Apple Developer account is active.
-# Run manually from the Actions tab once these repository secrets exist:
+# Builds the iPhone app + keyboard, signs it, and uploads it to TestFlight. See docs/APPLE-SETUP.md.
+# Run manually from the Actions tab (or `gh workflow run testflight.yml`) once these repository secrets exist:
 #   APPLE_TEAM_ID          10-character Team ID from developer.apple.com → Membership
 #   ASC_KEY_ID             App Store Connect API key ID
 #   ASC_ISSUER_ID          App Store Connect API issuer ID
@@ -15,6 +15,20 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check the secrets are there
+        env:
+          A: ${{ secrets.ASC_KEY_ID }}
+          B: ${{ secrets.ASC_ISSUER_ID }}
+          C: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          D: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=""
+          [ -z "$A" ] && missing="$missing ASC_KEY_ID"
+          [ -z "$B" ] && missing="$missing ASC_ISSUER_ID"
+          [ -z "$C" ] && missing="$missing ASC_KEY_P8_BASE64"
+          [ -z "$D" ] && missing="$missing APPLE_TEAM_ID"
+          if [ -n "$missing" ]; then echo "::error::Missing repository secrets:$missing"; exit 1; fi
 
       - name: Install XcodeGen
         run: brew install xcodegen
