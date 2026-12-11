@@ -50,4 +50,25 @@ class AutocorrectTest {
         val m2 = TapModel(); m2.load(org.json.JSONObject(m.toJson().toString()))
         assertEquals(m.sx[3], m2.sx[3], 1e-9); assertEquals(m.gw, m2.gw, 1e-9)
     }
+
+    // Apostrophe words (Bill's first real-phone test: "im" became "in", and "its" never became "it's").
+    @Test fun imIsNotReadAsIn() {
+        val t = taps("im").toMutableList()
+        val m = g.byCh['m']!!; val n = g.byCh['n']!!
+        t[1] = Tap(m.cx + 0.3f * (n.cx - m.cx), m.cy, W)      // the m tap leans toward n
+        assertEquals("im", Autocorrect.suggest(dict, t, p, 1)[0])
+        assertEquals("I'm", Contractions.spell("im", "so"))
+        assertEquals("in", Autocorrect.suggest(dict, taps("in"), p, 1)[0])
+        for (w in listOf("yes", "is", "it", "well", "were", "dont", "its")) assertEquals(w, Autocorrect.suggest(dict, taps(w), p, 1)[0])
+    }
+
+    @Test fun itsDependsOnTheWordBefore() {
+        assertEquals("it's", Contractions.spell("its", null))
+        assertEquals("it's", Contractions.spell("its", "think"))
+        assertEquals("its", Contractions.spell("its", "on"))
+        assertEquals("it's", Contractions.alternative("its", "on"))
+        assertEquals(null, Contractions.previousWord("Hello. "))
+        assertEquals("think", Contractions.previousWord("I think "))
+        assertEquals("", Contractions.previousWord("yes, "))
+    }
 }

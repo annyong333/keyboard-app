@@ -24,6 +24,10 @@ class Dictionary(json: String) {
                 freq[word] = lp; byLen.getOrPut(word.length) { ArrayList() }.add(word)
             }
         }
+        for ((w, lp) in Contractions.FREQUENCY) if ((freq[w] ?: Double.NEGATIVE_INFINITY) < lp) {   // apostrophe words
+            if (!freq.containsKey(w)) byLen.getOrPut(w.length) { ArrayList() }.add(w)
+            freq[w] = lp
+        }
         for (list in byLen.values) list.sortByDescending { freq[it] }   // common words first
     }
 
@@ -104,14 +108,6 @@ object Autocorrect {
         }
         return out.map { it.first }
     }
-
-    /** Spellings with apostrophes for words the dictionary stores without them (only where there's no other meaning). */
-    val CONTRACTIONS = mapOf(
-        "dont" to "don't", "cant" to "can't", "im" to "I'm", "ive" to "I've", "youre" to "you're", "theyre" to "they're",
-        "isnt" to "isn't", "didnt" to "didn't", "doesnt" to "doesn't", "wasnt" to "wasn't", "arent" to "aren't",
-        "couldnt" to "couldn't", "wouldnt" to "wouldn't", "shouldnt" to "shouldn't", "havent" to "haven't",
-        "hasnt" to "hasn't", "youll" to "you'll", "thats" to "that's", "whats" to "what's", "i" to "I",
-    )
 
     // ---------- lining up a finished word's taps with its letters (for learning) ----------
     private val SKIP_COST = doubleArrayOf(0.0, 4.0, 9.0, 15.0)

@@ -25,6 +25,12 @@ final class WordList {
                 byLen[s.utf8.count, default: []].append(Entry(word: s, codes: s.utf8.map { $0 &- 97 }, lp: lp))
             }
         }
+        for (w, lp) in Contractions.frequency where (freq[w] ?? -.infinity) < lp {   // apostrophe words: realistic counts
+            let n = w.utf8.count
+            byLen[n, default: []].removeAll { $0.word == w }
+            byLen[n, default: []].append(Entry(word: w, codes: w.utf8.map { $0 &- 97 }, lp: lp))
+            freq[w] = lp
+        }
         for (n, list) in byLen { byLen[n] = list.sorted { $0.lp > $1.lp } }   // common words first
     }
 
@@ -117,13 +123,6 @@ enum Autocorrect {
         return out.map { $0.0 }
     }
 
-    /// Spellings with apostrophes for words the dictionary stores without them (only where there's no other meaning).
-    static let contractions: [String: String] = [
-        "dont": "don't", "cant": "can't", "im": "I'm", "ive": "I've", "youre": "you're", "theyre": "they're",
-        "isnt": "isn't", "didnt": "didn't", "doesnt": "doesn't", "wasnt": "wasn't", "arent": "aren't",
-        "couldnt": "couldn't", "wouldnt": "wouldn't", "shouldnt": "shouldn't", "havent": "haven't",
-        "hasnt": "hasn't", "youll": "you'll", "thats": "that's", "whats": "what's", "i": "I",
-    ]
 
     // MARK: lining up a finished word's taps with its letters (for learning)
 

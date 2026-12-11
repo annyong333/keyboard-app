@@ -34,10 +34,10 @@ class MainActivity : Activity() {
             setPadding(0, (6 * d).toInt(), 0, (6 * d).toInt())
         }.also { col.addView(it) }
 
-        text("Tap Keyboard", 28f, bold = true)
+        text("Thumbprint", 28f, bold = true)
         text("A keyboard that learns where you actually tap. Every word you finish teaches it a little more about where your fingers land, so it gets better at reading your taps the more you use it. Everything stays on this phone: the app has no internet access at all.")
         status = text("", 16f, bold = true)
-        enable = Button(this).apply { text = "1. Turn on Tap Keyboard"; setOnClickListener { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) } }
+        enable = Button(this).apply { text = "1. Turn on Thumbprint"; setOnClickListener { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) } }
         col.addView(enable)
         text("Android will warn that a keyboard can see what you type. That's standard for every keyboard; this one keeps it on the phone.", 13f)
         choose = Button(this).apply { text = "2. Switch to it"; setOnClickListener { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker() } }
@@ -84,9 +84,9 @@ class MainActivity : Activity() {
         val on = imm.enabledInputMethodList.any { it.packageName == packageName }
         val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.startsWith("$packageName/") == true
         status.text = when {
-            current -> "✓ Tap Keyboard is on and in use."
-            on -> "Step 2: Tap Keyboard is on. Now switch to it."
-            else -> "Step 1: turn on Tap Keyboard in your phone's keyboard settings."
+            current -> "✓ Thumbprint is on and in use."
+            on -> "Step 2: Thumbprint is on. Now switch to it."
+            else -> "Step 1: turn on Thumbprint in your phone's keyboard settings."
         }
         enable.visibility = if (on) View.GONE else View.VISIBLE
         choose.visibility = if (on && !current) View.VISIBLE else View.GONE
