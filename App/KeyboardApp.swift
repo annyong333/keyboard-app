@@ -17,12 +17,12 @@ struct SetupView: View {
                 Section {
                     Text("A keyboard that learns where you actually tap. Every word you finish teaches it a little more about where your fingers land, so it reads your taps better the more you use it.")
                 }
-                Section("Turn on Tap Keyboard") {
+                Section("Turn on Thumbprint") {
                     Button("Open Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
-                    Text("Tap Keyboards, then switch on Tap Keyboard. Leave “Allow Full Access” off: it isn't needed.")
-                    Text("Then in any app, tap the globe key (bottom left) until Tap Keyboard appears.")
+                    Text("Tap Keyboards, then switch on Thumbprint. Leave “Allow Full Access” off: it isn't needed.")
+                    Text("Then in any app, tap the globe key (bottom left) until Thumbprint appears.")
                 }
                 Section("Try it here") {
                     TextField("Type something…", text: $sample, axis: .vertical)
@@ -35,7 +35,7 @@ struct SetupView: View {
                     Text("Without Full Access, iOS gives the keyboard no internet connection. What it learns stays in the keyboard on this phone.")
                 }
             }
-            .navigationTitle("Tap Keyboard")
+            .navigationTitle("Thumbprint")
         }
     }
 }

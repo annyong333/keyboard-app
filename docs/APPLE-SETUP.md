@@ -1,4 +1,4 @@
-# Getting Tap Keyboard onto TestFlight
+# Getting Thumbprint onto TestFlight
 
 Everything on the code side is ready. These are the steps for the day the Apple Developer account is approved.
 Bill does the website parts (about 15 minutes); Claude does the rest.
@@ -33,7 +33,7 @@ and registers the bundle IDs `com.billroth.tapkeyboard` and `com.billroth.tapkey
 
 App Store Connect → **Apps** → **+** → **New App**:
 - Platform: **iOS**
-- Name: **Tap Keyboard** (it must be unique on the App Store; if taken, try *Tap Keyboard: Learns You*. It can change later.)
+- Name: **Thumbprint** (it must be unique on the App Store; if taken, try *Thumbprint: Learns You*. It can change later.)
 - Primary language: **English (U.S.)**
 - Bundle ID: **com.billroth.tapkeyboard**
 - SKU: **tapkeyboard**
@@ -49,8 +49,8 @@ App Store Connect → **Apps** → **+** → **New App**:
 ## 5. Bill: install it
 
 1. Install **TestFlight** from the App Store on the iPhone and sign in with the same Apple ID.
-2. Accept the invite email (or open TestFlight) and tap **Install** on Tap Keyboard.
-3. Open Tap Keyboard → **Open Settings** → **Keyboards** → switch on **Tap Keyboard**. Leave *Allow Full Access* off.
-4. In any app, tap the globe key until Tap Keyboard appears.
+2. Accept the invite email (or open TestFlight) and tap **Install** on Thumbprint.
+3. Open Thumbprint → **Open Settings** → **Keyboards** → switch on **Thumbprint**. Leave *Allow Full Access* off.
+4. In any app, tap the globe key until Thumbprint appears.
 
 Every later build is one command (`gh workflow run testflight.yml`), and TestFlight offers the update on the phone.
