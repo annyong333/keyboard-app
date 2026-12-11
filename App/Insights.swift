@@ -83,6 +83,12 @@ final class Insights: ObservableObject {
         set { Store.shared?.set(newValue, forKey: "autocorrect"); objectWillChange.send() }
     }
 
+    /// The keyboard's look (a `Theme` id), read by the keyboard each time it opens.
+    var theme: String {
+        get { Store.shared?.string(forKey: "theme") ?? Theme.defaultID }
+        set { Store.shared?.set(newValue, forKey: "theme"); objectWillChange.send() }
+    }
+
     /// Ask the keyboard to forget what it learned (it does so the next time it opens).
     func requestReset() { Store.shared?.set(Date().timeIntervalSince1970, forKey: "resetRequested") }
 }

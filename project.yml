@@ -30,6 +30,9 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiresFullScreen: true   # portrait only; without this Apple wants every orientation for iPad multitasking
         ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:   # thumbprint://settings, opened by the keyboard's thumbprint button
+          - CFBundleURLName: com.billroth.tapkeyboard
+            CFBundleURLSchemes: [thumbprint]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.billroth.tapkeyboard
