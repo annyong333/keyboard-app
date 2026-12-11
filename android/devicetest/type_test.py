@@ -1,0 +1,127 @@
+"""Types on the real keyboard inside an Android emulator and checks what lands in the text box.
+
+Finds the keyboard on screen, works out where each key is from the same layout the app uses,
+taps the keys with adb, then reads the text box back. Screenshots go to devicetest/out/.
+"""
+import os, re, subprocess, sys, time, xml.etree.ElementTree as ET
+
+OUT = os.path.join(os.path.dirname(__file__), "out")
+os.makedirs(OUT, exist_ok=True)
+PKG = "com.annyong.tapkeyboard"
+
+def adb(*a, check=True):
+    r = subprocess.run(["adb", *a], capture_output=True, text=True)
+    if check and r.returncode: print(r.stdout, r.stderr); raise SystemExit("adb failed: " + " ".join(a))
+    return r.stdout
+
+def shot(name):
+    with open(os.path.join(OUT, name + ".png"), "wb") as f:
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+
+def dump():
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+    return ET.fromstring(adb("exec-out", "cat", "/sdcard/ui.xml"))
+
+def bounds(n):
+    a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds"))); return a, b, c, d
+
+density = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
+
+# same layout as Geometry.kt
+def layout(W):
+    side, gap, keyH, rowGap, top = 3, 6, 42, 12, 8
+    keyW = (W - 2*side - 9*gap) / 10; px, py = keyW + gap, keyH + rowGap
+    keys = {}
+    def add(c, x, r, w): keys[c] = (x + w/2, top + r*py + keyH/2)
+    for i, c in enumerate("qwertyuiop"): add(c, side + i*px, 0, keyW)
+    for i, c in enumerate("asdfghjkl"): add(c, side + px/2 + i*px, 1, keyW)
+    for i, c in enumerate("zxcvbnm"): add(c, side + 1.5*px + i*px, 2, keyW)
+    fnW = keyW*1.33; add("<", W - side - fnW, 2, fnW)
+    f2, retW = keyW*1.3, keyW*1.9
+    spX = side + f2 + gap + keyW + gap; retX = W - side - retW; dotX = retX - gap - keyW
+    add(" ", spX, 3, dotX - gap - spX); add(".", dotX, 3, keyW)
+    return keys
+
+failures = []
+def check(name, got, want):
+    ok = got == want
+    print(("PASS " if ok else "FAIL ") + f"{name}: got {got!r}, want {want!r}")
+    if not ok: failures.append(name)
+
+# Android can take a few seconds to notice a newly installed keyboard.
+IME = f"{PKG}/.TapKeyboardService"
+for _ in range(30):
+    if IME in adb("shell", "ime", "list", "-a", "-s"): break
+    time.sleep(2)
+print("keyboards installed:", adb("shell", "ime", "list", "-a", "-s").split())
+adb("shell", "ime", "enable", IME)
+adb("shell", "ime", "set", f"{PKG}/.TapKeyboardService")
+adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
+time.sleep(3)
+shot("1-setup-screen")
+root = dump()
+edit = next(n for n in root.iter("node") if n.get("class") == "android.widget.EditText")
+x0, y0, x1, y1 = bounds(edit)
+adb("shell", "input", "tap", str((x0 + x1)//2), str((y0 + y1)//2))
+time.sleep(2)
+# The keyboard's own window isn't in the accessibility dump, so take its frame from the window manager,
+# falling back to "full width, sitting on the bottom of the screen".
+sw, sh = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+kx0, ky0, kx1, ky1 = 0, sh - int(264 * density), sw, sh
+win = adb("shell", "dumpsys", "window", "windows")
+m = re.search(r"Window\{[^}]*InputMethod\}.*?mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", win, re.S) or     re.search(r"Window\{[^}]*InputMethod\}.*?frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", win, re.S)
+if m:
+    fx0, fy0, fx1, fy1 = map(int, m.groups())
+    if fy1 - fy0 >= int(200 * density): kx0, kx1, ky1 = fx0, fx1, fy1; ky0 = fy1 - int(264 * density)
+print("keyboard on screen at", kx0, ky0, kx1, ky1)
+W = (kx1 - kx0) / density
+keys = layout(W)
+def tap(c):
+    x, y = keys[c]
+    adb("shell", "input", "tap", str(int(kx0 + x*density)), str(int(ky0 + (44 + y)*density)))
+    time.sleep(0.35)
+def text():
+    r = dump(); e = next(n for n in r.iter("node") if n.get("class") == "android.widget.EditText")
+    return e.get("text")
+def clear():
+    for _ in range(30): tap("<")
+
+# 1. A mistyped word gets fixed when you tap space (a skipped letter); the sentence starts with a capital.
+for c in "becuse ": tap(c)
+shot("2-after-becuse")
+check("autocorrect fixes becuse", text(), "Because ")
+# 2. Backspace straight after a correction puts back what you typed.
+tap("<")
+check("backspace undoes the correction", text(), "Becuse ")
+clear()
+# 3. A slip next to the right key is read correctly as you type ("thw" taps read as "the").
+for c in "thw ": tap(c)
+check("neighbour-key slip", text(), "The ")
+clear()
+# 4. A correctly typed word is left alone, and the full stop tucks in after the word.
+for c in "hello friend .": tap(c)
+check("correct words left alone, full stop tidied", text(), "Hello friend. ")
+shot("3-hello-friend")
+# 5. Contractions get their apostrophe.
+clear()
+for c in "dont ": tap(c)
+check("contraction gets its apostrophe", text(), "Don't ")
+shot("4-dont")
+for c in "the ": tap(c)
+
+# Learning: close the keyboard, reopen the app, and read its "What it has learned" numbers.
+adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
+adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity"); time.sleep(3)
+adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)   # put the keyboard away
+for _ in range(3): adb("shell", "input", "swipe", str(sw // 2), str(int(sh * 0.7)), str(sw // 2), str(int(sh * 0.2)), "300")
+time.sleep(1)
+shot("5-learned")
+learned = " ".join(n.get("text") or "" for n in dump().iter("node"))
+m = re.search(r"Taps learned from: (\d+)", learned)
+print("stats:", re.findall(r"(Words typed: \d+|Taps learned from: \d+|Autocorrections: [^W]*)", learned))
+check("it learned from the words typed", bool(m) and int(m.group(1)) > 0, True)
+
+crash = adb("logcat", "-d", "-b", "crash", check=False)
+check("no crashes", PKG in crash, False)
+if PKG in crash: print(crash[-3000:])
+sys.exit(1 if failures else 0)

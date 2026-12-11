@@ -1,0 +1,315 @@
+package com.annyong.tapkeyboard
+
+import android.inputmethodservice.InputMethodService
+import android.os.SystemClock
+import android.text.InputType
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+
+/**
+ * The keyboard. Each tap is read using the key zones it has learned from you. Tapping space (or punctuation)
+ * finishes a word, and autocorrect may swap it for the dictionary word your taps fit best. Backspace straight
+ * after a correction undoes it. Once you've moved on from a word, its taps are lined up with the word you kept
+ * and the keyboard learns from them. A word where you undid the correction teaches nothing.
+ */
+class TapKeyboardService : InputMethodService(), KeyboardView.Host {
+    /** A finished word, kept until the next one so it can still be undone. */
+    private class Word(
+        val taps: List<Tap>, val typed: String, val shown: String, val sep: String, val corrected: Boolean,
+    ) {
+        var canRevert = corrected
+        var reverted = false
+        var settled = false
+    }
+
+    private var view: KeyboardView? = null
+    private val cur = StringBuilder()          // the word being typed, as shown (with capitals)
+    private val curTaps = ArrayList<Tap>()
+    private val recent = ArrayList<Word>()
+    private var justSpaced = false             // last thing typed was the space after a word
+    private var lastShiftTap = 0L
+    private var wordFeatures = true            // false in password, email and web-address fields
+    private var rawField = false               // a field that doesn't support in-progress words (e.g. a terminal)
+
+    override var layer = Layer.LETTERS
+    override var shift = 0                     // 0 off, 1 next letter only, 2 caps lock
+    override var strip: List<StripItem> = emptyList()
+
+    override fun onCreate() { super.onCreate(); Brain.start(this) }
+
+    override fun onCreateInputView(): View = KeyboardView(this, this).also { view = it }
+
+    override fun onStartInput(attr: EditorInfo, restarting: Boolean) {
+        super.onStartInput(attr, restarting)
+        cur.clear(); curTaps.clear(); justSpaced = false
+        recent.forEach { it.canRevert = false }
+        val cls = attr.inputType and InputType.TYPE_MASK_CLASS
+        val variation = attr.inputType and InputType.TYPE_MASK_VARIATION
+        rawField = attr.inputType == InputType.TYPE_NULL
+        layer = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME) Layer.SYM1 else Layer.LETTERS
+        wordFeatures = cls == InputType.TYPE_CLASS_TEXT && !rawField &&
+            variation != InputType.TYPE_TEXT_VARIATION_PASSWORD &&
+            variation != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD &&
+            variation != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD &&
+            variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS &&
+            variation != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS &&
+            variation != InputType.TYPE_TEXT_VARIATION_URI &&
+            (attr.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0
+        shift = 0
+        autoCaps()
+        refresh()
+    }
+
+    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        refresh()
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        settle(1)
+        Brain.save()   // the keyboard was put away: keep what it learned even if the app is closed next
+    }
+
+    override fun onFinishInput() {
+        settle(0)
+        Brain.save()
+        super.onFinishInput()
+    }
+
+    override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // The cursor moved away from the word being typed (you tapped elsewhere in the text): let it go as typed.
+        if (cur.isNotEmpty() && (candidatesStart < 0 || newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
+            currentInputConnection?.finishComposingText()
+            cur.clear(); curTaps.clear()
+            recent.forEach { it.canRevert = false }
+            refresh()
+        }
+    }
+
+    // ---------- taps ----------
+
+    override fun onTap(x: Float, y: Float, w: Float): Key? {
+        val g = Geometry.of(w, layer)
+        val std = g.standardHit(x, y)
+        var key = std
+        if (layer == Layer.LETTERS && std.kind != Kind.FN) {
+            val prev = if (cur.isNotEmpty()) cur.last().lowercaseChar() else ' '
+            val k = TapModel.decode(g, Brain.model.params(Geometry.of(w)), x, y, prev)
+            if (k.kind != Kind.FN) key = k
+        }
+        handle(key, Tap(x, y, w))
+        return key
+    }
+
+    private fun handle(k: Key, tap: Tap) {
+        val ic = currentInputConnection ?: return
+        when (k.kind) {
+            Kind.LETTER -> {
+                var c = k.ch!!
+                if (shift > 0) c = c.uppercaseChar()
+                if (shift == 1) shift = 0
+                justSpaced = false
+                recent.forEach { it.canRevert = false }
+                if (rawField) { ic.commitText(c.toString(), 1); refresh(); return }
+                cur.append(c); curTaps.add(tap)
+                ic.setComposingText(cur, 1)
+            }
+            Kind.SPACE -> {
+                if (cur.isNotEmpty()) finishWord(" ", correct = true)
+                else { ic.commitText(" ", 1); justSpaced = false }
+                autoCaps()
+            }
+            Kind.SYM -> {
+                val s = k.out!!
+                val endsSentence = s in listOf(".", ",", "?", "!", ":", ";")
+                when {
+                    cur.isNotEmpty() && endsSentence -> finishWord(s, correct = true)
+                    cur.isNotEmpty() -> finishWord(s, correct = false)   // apostrophe, hyphen and the like: keep the word as typed
+                    justSpaced && endsSentence -> {                       // "word ." becomes "word. "
+                        ic.deleteSurroundingText(1, 0); ic.commitText("$s ", 1)
+                        recent.lastOrNull()?.canRevert = false
+                    }
+                    else -> ic.commitText(s, 1)
+                }
+                justSpaced = false
+                if (s == "'" && layer != Layer.LETTERS) layer = Layer.LETTERS
+                autoCaps()
+            }
+            Kind.FN -> when (k.id) {
+                "shift" -> {
+                    // one tap: next letter only; two quick taps: caps lock; tap again to turn off
+                    val now = SystemClock.uptimeMillis()
+                    shift = when { now - lastShiftTap < 350 -> 2; shift == 0 -> 1; else -> 0 }
+                    lastShiftTap = now
+                }
+                "del" -> delete()
+                "123", "sym1" -> layer = Layer.SYM1
+                "sym2" -> layer = Layer.SYM2
+                "abc" -> { layer = Layer.LETTERS; autoCaps() }
+                "ret" -> {
+                    if (cur.isNotEmpty()) finishWord("", correct = true)
+                    enter()
+                    autoCaps()
+                }
+            }
+        }
+        refresh()
+    }
+
+    private fun enter() {
+        val ic = currentInputConnection ?: return
+        val ei = currentInputEditorInfo
+        val action = ei.imeOptions and EditorInfo.IME_MASK_ACTION
+        val multiLine = (ei.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        if (!multiLine && (ei.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0 &&
+            action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
+            ic.performEditorAction(action)
+        } else {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+        }
+        justSpaced = false
+    }
+
+    override fun onDeleteRepeat() { delete(); refresh() }
+
+    private fun delete() {
+        val ic = currentInputConnection ?: return
+        justSpaced = false
+        if (cur.isNotEmpty()) {
+            cur.deleteCharAt(cur.length - 1); curTaps.removeAt(curTaps.size - 1)
+            if (cur.isEmpty()) ic.commitText("", 1) else ic.setComposingText(cur, 1)
+            return
+        }
+        val w = recent.lastOrNull()
+        if (w != null && w.canRevert) {
+            val inserted = w.shown + w.sep
+            if (ic.getTextBeforeCursor(inserted.length, 0)?.toString() == inserted) {
+                // Undo the correction: put back exactly what you typed.
+                ic.deleteSurroundingText(inserted.length, 0)
+                ic.commitText(w.typed + w.sep, 1)
+                w.reverted = true; w.canRevert = false
+                Brain.count("undos")
+                Brain.keptWord(w.typed.lowercase())
+                return
+            }
+        }
+        w?.canRevert = false
+        val sel = ic.getSelectedText(0)
+        if (!sel.isNullOrEmpty()) ic.commitText("", 1) else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        autoCaps()
+    }
+
+    // ---------- words ----------
+
+    private fun suggestions(k: Int): List<String> {
+        val d = Brain.dict ?: return emptyList()
+        val lower = cur.toString().lowercase()
+        if (!wordFeatures || curTaps.size != lower.length || !lower.all { it in 'a'..'z' }) return emptyList()
+        val w = curTaps[0].w
+        val p = Brain.model.params(Geometry.of(w)).forgiving(plain(w))
+        return Autocorrect.suggest(d, curTaps, p, k)
+    }
+
+    private val plainModel = TapModel()
+    private val plainCache = HashMap<Float, Params>()
+    private fun plain(w: Float) = plainCache.getOrPut(Math.round(w).toFloat()) { plainModel.params(Geometry.of(w)) }
+
+    /** How a dictionary word should appear, given how you typed it (capitals, apostrophes). */
+    private fun shape(word: String, typed: String): String {
+        var s = Autocorrect.CONTRACTIONS[word] ?: word
+        if (typed.length > 1 && typed.all { it.isUpperCase() }) s = s.uppercase()
+        else if (typed.isNotEmpty() && typed[0].isUpperCase()) s = s.replaceFirstChar { it.uppercaseChar() }
+        return s
+    }
+
+    private fun finishWord(sep: String, correct: Boolean, chosen: String? = null) {
+        val ic = currentInputConnection ?: return
+        val typed = cur.toString()
+        var shown = typed
+        if (chosen != null) shown = chosen
+        else if (correct && wordFeatures && Brain.autocorrect) {
+            val best = suggestions(1).firstOrNull()
+            if (best != null) shown = shape(best, typed)
+        }
+        val corrected = shown != typed && chosen == null
+        if (corrected) Brain.count("corrections")
+        Brain.count("words")
+        ic.commitText(shown + sep, 1)
+        recent.add(Word(ArrayList(curTaps), typed, shown, sep, corrected))
+        cur.clear(); curTaps.clear()
+        justSpaced = sep == " "
+        settle(1)
+    }
+
+    /** Learn from finished words, all but the newest [keep] (which you might still undo). */
+    private fun settle(keep: Int) {
+        val model = Brain.model
+        var n = 0
+        for (i in 0 until recent.size - keep) {
+            val w = recent[i]
+            if (w.settled) continue
+            w.settled = true
+            if (w.reverted || w.taps.isEmpty()) continue
+            val target = w.shown.lowercase().filter { it in 'a'..'z' }
+            if (target.isEmpty()) continue
+            val pos = Autocorrect.align(target, w.taps)
+            for ((j, t) in w.taps.withIndex()) {
+                val q = pos[j]
+                if (q < 0) continue
+                val ch = target[q]
+                if (Autocorrect.far(t, ch)) continue
+                val g = Geometry.of(t.w)
+                val o = Geometry.offsetTo(g.byCh[ch]!!, t.x, t.y)
+                model.learn(TapModel.ALPHA.indexOf(ch), o[0], o[1], model.params(g))
+                n++
+            }
+        }
+        while (recent.size > 3) recent.removeAt(0)
+        Brain.learned(n)
+    }
+
+    override fun onStrip(i: Int) {
+        val item = strip.getOrNull(i) ?: return
+        if (cur.isEmpty()) {
+            // The only thing shown with no word in progress is the undo for the last correction.
+            if (recent.lastOrNull()?.canRevert == true) delete()
+            refresh(); return
+        }
+        val typed = cur.toString()
+        if (i == 0) {
+            finishWord(" ", correct = false, chosen = typed)
+            Brain.keptWord(typed.lowercase())
+        } else {
+            finishWord(" ", correct = false, chosen = item.text)
+        }
+        autoCaps()
+        refresh()
+    }
+
+    // ---------- display ----------
+
+    private fun autoCaps() {
+        if (layer != Layer.LETTERS || shift == 2 || !wordFeatures || cur.isNotEmpty()) return
+        val ic = currentInputConnection ?: return
+        val ei = currentInputEditorInfo ?: return
+        shift = if (ic.getCursorCapsMode(ei.inputType) != 0) 1 else 0
+    }
+
+    private fun refresh() {
+        strip = when {
+            cur.isNotEmpty() -> {
+                val typed = cur.toString()
+                val all = suggestions(3).map { shape(it, typed) }
+                val list = all.filter { it != typed }.take(2)
+                val willFix = Brain.autocorrect && all.isNotEmpty() && all[0] != typed
+                listOf(StripItem("“$typed”")) + list.mapIndexed { i, s -> StripItem(s, main = i == 0 && willFix) }
+            }
+            recent.lastOrNull()?.canRevert == true -> listOf(StripItem("“${recent.last().typed}”"))
+            else -> emptyList()
+        }
+        view?.invalidate()
+    }
+}
