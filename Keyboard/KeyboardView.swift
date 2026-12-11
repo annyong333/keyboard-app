@@ -163,8 +163,9 @@ enum Thumbprint {
             let path = UIBezierPath()
             let steps = 24
             for i in 0...steps {
-                let a = (a0 + (a1 - a0) * Double(i) / Double(steps)) * 2 * .pi
-                let p = CGPoint(x: cx + rx * s * cos(a), y: cy + ry * s * sin(a))
+                let a: Double = (a0 + (a1 - a0) * Double(i) / Double(steps)) * 2 * Double.pi
+                let ca = CGFloat(Foundation.cos(a)), sa = CGFloat(Foundation.sin(a)), k = CGFloat(s)
+                let p = CGPoint(x: cx + rx * k * ca, y: cy + ry * k * sa)
                 if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
             }
             path.lineWidth = max(1.2, r.width / 13)
