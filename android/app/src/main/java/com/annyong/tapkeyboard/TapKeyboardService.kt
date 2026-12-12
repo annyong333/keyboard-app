@@ -363,7 +363,12 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
             refresh(); return
         }
         val typed = cur.toString()
-        if (i == 0) {
+        if (item.emoji) {   // the word as space would leave it, then the emoji
+            finishWord(" ", correct = true)
+            currentInputConnection?.commitText(item.text + " ", 1)
+            noteEmoji(item.text)
+            recent.lastOrNull()?.canRevert = false; justSpaced = false
+        } else if (i == 0) {
             finishWord(" ", correct = false, chosen = typed)
             Brain.keptWord(typed.lowercase())
         } else {
@@ -397,7 +402,11 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 val fix = if (fixing()) autoFixed(typed, prev).takeIf { it != typed } else null
                 var list = all.filter { it != typed }.take(2)
                 if (fix != null && fix !in list) list = listOf(fix) + list.take(1)
-                listOf(StripItem("“$typed”")) + list.map { StripItem(it, main = it == fix) }
+                var items = list.map { StripItem(it, main = it == fix) }
+                // An emoji for the word ("pizza" → 🍕) takes the last slot; tapping it adds it after the word.
+                val e = if (wordFeatures) Emoji.WORDS[(fix ?: typed).lowercase()] ?: Emoji.WORDS[typed.lowercase()] else null
+                if (e != null) items = listOfNotNull(items.firstOrNull { it.main } ?: items.firstOrNull()) + StripItem(e, emoji = true)
+                listOf(StripItem("“$typed”")) + items
             }
             recent.lastOrNull()?.canRevert == true -> listOf(StripItem("“${recent.last().typed}”"))
             else -> emptyList()

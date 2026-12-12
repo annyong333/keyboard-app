@@ -18,7 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 
 /** One slot in the suggestion strip above the keys. */
-class StripItem(val text: String, val main: Boolean = false)
+class StripItem(val text: String, val main: Boolean = false, val emoji: Boolean = false)   // emoji: added after the word
 
 /** Draws the suggestion strip and the keys, and reports where each finger lands (in dp). */
 @SuppressLint("ViewConstructor")

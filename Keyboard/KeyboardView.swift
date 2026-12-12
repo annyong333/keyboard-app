@@ -1,7 +1,7 @@
 import UIKit
 
 /// One slot in the suggestion strip above the keys.
-struct StripItem { let text: String; var main = false; var wide = false }   // wide: a message across the whole bar
+struct StripItem { let text: String; var main = false; var wide = false; var emoji = false }   // wide: a message across the whole bar; emoji: added after the word
 
 protocol KeyboardHost: AnyObject {
     var layer: Layer { get }

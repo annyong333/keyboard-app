@@ -400,7 +400,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             refresh(); return
         }
         let typed = cur
-        if i == 0 { finishWord(sep: " ", correct: false, chosen: typed); brain.keptWord(typed.lowercased()) }
+        if strip[i].emoji {   // the word as space would leave it, then the emoji
+            let e = strip[i].text
+            finishWord(sep: " ", correct: true)
+            textDocumentProxy.insertText(e + " ")
+            noteEmoji(e)
+            recent.last?.canRevert = false; justSpaced = false
+        }
+        else if i == 0 { finishWord(sep: " ", correct: false, chosen: typed); brain.keptWord(typed.lowercased()) }
         else { finishWord(sep: " ", correct: false, chosen: strip[i].text) }
         autoCaps()
         refresh()
@@ -440,7 +447,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             let fix: String? = fixed == typed ? nil : fixed
             var list = Array(all.filter { $0 != typed }.prefix(2))
             if let f = fix, !list.contains(f) { list = [f] + list.prefix(1) }
-            strip = [StripItem(text: "“\(typed)”")] + list.map { StripItem(text: $0, main: $0 == fix) }
+            var items = list.map { StripItem(text: $0, main: $0 == fix) }
+            // An emoji for the word ("pizza" → 🍕) takes the last slot; tapping it adds it after the word.
+            if wordFeatures, let e = Emoji.words[fixed.lowercased()] ?? Emoji.words[typed.lowercased()] {
+                let keep = items.first { $0.main } ?? items.first
+                items = (keep.map { [$0] } ?? []) + [StripItem(text: e, emoji: true)]
+            }
+            strip = [StripItem(text: "“\(typed)”")] + items
         } else if let w = recent.last, w.canRevert {
             strip = [StripItem(text: "“\(w.typed)”")]
         } else {
