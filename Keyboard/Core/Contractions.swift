@@ -20,10 +20,19 @@ enum Contractions {
     /// Real words that are usually a contraction at the start of a sentence or after these words.
     static let contextual: [String: (form: String, after: Set<String>)] = [
         "its": ("it's", ["and", "but", "so", "think", "know", "because", "cause", "cuz", "guess", "hope", "sure", "maybe",
-                         "if", "when", "now", "yes", "yeah", "oh", "ok", "okay", "said", "thought", "since", "hey", "lol"]),
-        "lets": ("let's", ["so", "ok", "okay", "then", "now", "and", "but", "yes", "yeah", "oh", "come", "well"]),
-        "ill": ("I'll", ["and", "but", "so", "then", "maybe", "think", "guess", "yes", "yeah", "ok", "okay", "sure", "oh", "probably"]),
-        "id": ("I'd", ["and", "but", "so", "think", "guess", "yes", "yeah", "ok", "okay", "oh", "say", "honestly"]),
+                         "if", "when", "now", "yes", "yeah", "oh", "ok", "okay", "said", "thought", "since", "hey", "lol", "k"]),
+        "lets": ("let's", ["so", "ok", "okay", "k", "then", "now", "and", "but", "yes", "yeah", "oh", "come", "well"]),
+    ]
+
+    /// Real words that are rare in messages, so they're the contraction unless the word before says otherwise
+    /// ("K ill be there" is "I'll", "feeling ill" isn't; "I'd", but "your id").
+    static let mostly: [String: (form: String, notAfter: Set<String>)] = [
+        "ill": ("I'll", ["feel", "feels", "feeling", "felt", "fell", "fall", "falls", "is", "was", "be", "been", "being", "am",
+                         "are", "were", "very", "really", "quite", "too", "get", "gets", "got", "getting", "look", "looks",
+                         "looked", "seem", "seems", "seemed", "sound", "sounds", "an", "mentally", "terminally", "critically",
+                         "seriously", "gravely", "chronically", "become", "became", "of", "speak", "spoke"]),
+        "id": ("I'd", ["your", "my", "his", "her", "their", "our", "the", "an", "a", "photo", "user", "student", "apple",
+                       "caller", "valid", "new", "with", "no", "show", "check", "need", "lost", "same", "and", "or"]),
     ]
 
     /// How common each is (same scale as the dictionary: a log share of all words). Used when higher than the dictionary's.
@@ -40,13 +49,14 @@ enum Contractions {
     static func spell(_ w: String, prev: String?) -> String {
         if let s = always[w] { return s }
         if let c = contextual[w], prev == nil || c.after.contains(prev!) { return c.form }
+        if let c = mostly[w] { return prev.map { c.notAfter.contains($0) } == true ? w : c.form }
         return w
     }
 
     /// The other spelling of a word that can go either way ("its" ↔ "it's"), to offer in the suggestion bar.
     static func alternative(_ w: String, prev: String?) -> String? {
-        guard let c = contextual[w] else { return nil }
-        return spell(w, prev: prev) == w ? c.form : w
+        guard let form = contextual[w]?.form ?? mostly[w]?.form else { return nil }
+        return spell(w, prev: prev) == w ? form : w
     }
 
     /// The word before the cursor, lowercased, or nil at the start of a sentence. `before` is the text before the word.

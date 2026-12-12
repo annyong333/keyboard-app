@@ -299,6 +299,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         else if correct && !glued && wordFeatures && brain.autocorrect {
             // A single letter is left as typed ("d" isn't a mistyped "do"); only "i" becomes "I".
             if typed.count == 1 { shown = shape(typed.lowercased(), typed, prev) }
+            else if let d = brain.dict, Autocorrect.isInflected(typed, d) { }   // "autocorrected": a real word, keep it
             else if let best = suggestions(1).first { shown = shape(best, typed, prev) }
         }
         let corrected = shown != typed && chosen == nil
@@ -390,7 +391,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
                 let a = shape(alt, typed, ""); if !all.contains(a) { all.insert(a, at: min(1, all.count)) }
             }
             let list = Array(all.filter { $0 != typed }.prefix(2))
-            let willFix = brain.autocorrect && !glued && typed.count > 1 && !all.isEmpty && all[0] != typed
+            let inflected = brain.dict.map { Autocorrect.isInflected(typed, $0) } ?? false
+            let willFix = brain.autocorrect && !glued && typed.count > 1 && !inflected && !all.isEmpty && all[0] != typed
             strip = [StripItem(text: "“\(typed)”")] + list.enumerated().map { StripItem(text: $1, main: $0 == 0 && willFix) }
         } else if let w = recent.last, w.canRevert {
             strip = [StripItem(text: "“\(w.typed)”")]

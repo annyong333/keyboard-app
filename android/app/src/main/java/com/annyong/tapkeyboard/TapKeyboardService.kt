@@ -118,7 +118,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 justSpaced = false
                 recent.forEach { it.canRevert = false }
                 if (rawField) { ic.commitText(c.toString(), 1); refresh(); return }
-                if (cur.isEmpty()) glued = Autocorrect.continuesWord(ic.getTextBeforeCursor(1, 0))
+                if (cur.isEmpty()) glued = Autocorrect.continuesWord(ic.getTextBeforeCursor(2, 0))
                 cur.append(c); curTaps.add(tap)
                 ic.setComposingText(cur, 1)
             }
@@ -257,7 +257,11 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         if (chosen != null) shown = chosen
         else if (correct && !glued && wordFeatures && Brain.autocorrect) {
             // A single letter is left as typed ("d" isn't a mistyped "do"); only "i" becomes "I".
-            val best = if (typed.length == 1) typed.lowercase() else suggestions(1).firstOrNull()
+            val best = when {
+                typed.length == 1 -> typed.lowercase()
+                Brain.dict?.let { Autocorrect.isInflected(typed, it) } == true -> null   // "autocorrected": a real word, keep it
+                else -> suggestions(1).firstOrNull()
+            }
             if (best != null) shown = shape(best, typed, prev)
         }
         val corrected = shown != typed && chosen == null
@@ -349,7 +353,8 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 val alt = raw.firstOrNull()?.let { Contractions.alternative(it, prev) }
                 if (alt != null) { val a = shape(alt, typed, ""); if (a !in all) all.add(minOf(1, all.size), a) }
                 val list = all.filter { it != typed }.take(2)
-                val willFix = Brain.autocorrect && !glued && typed.length > 1 && all.isNotEmpty() && all[0] != typed
+                val inflected = Brain.dict?.let { Autocorrect.isInflected(typed, it) } == true
+                val willFix = Brain.autocorrect && !glued && typed.length > 1 && !inflected && all.isNotEmpty() && all[0] != typed
                 listOf(StripItem("“$typed”")) + list.mapIndexed { i, s -> StripItem(s, main = i == 0 && willFix) }
             }
             recent.lastOrNull()?.canRevert == true -> listOf(StripItem("“${recent.last().typed}”"))

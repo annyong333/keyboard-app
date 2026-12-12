@@ -167,9 +167,35 @@ enum Autocorrect {
     /// True when a tap is clearly aimed somewhere else (more than ~2 keys away): such taps teach nothing.
     /// The word being started is glued to the text before it ("1" then "st", or the rest of a word the keyboard lost
     /// track of), so it's only part of a word: autocorrect leaves it alone, or "1st" would become "1sit".
+    /// After an apostrophe that follows a letter ("I'" then "ll") it's the end of a contraction, so it counts too.
     static func continuesWord(_ before: String) -> Bool {
-        guard let c = before.last else { return false }
+        guard var c = before.last else { return false }
+        if c == "'" || c == "’" {
+            guard let p = before.dropLast().last else { return false }
+            c = p
+        }
         return c.isLetter || c.isNumber
+    }
+
+    /// Endings that turn a word into another real word ("autocorrect" → "autocorrected").
+    private static let endings = ["s", "es", "d", "ed", "ing", "er", "ers", "ly"]
+
+    /// A word the dictionary doesn't have, but that is one it does have (or one you've kept) plus a common ending:
+    /// it's a real word, so autocorrect leaves it alone rather than cutting it back to the shorter word.
+    static func isInflected(_ word: String, _ dict: WordList) -> Bool {
+        let w = word.lowercased()
+        guard w.count >= 6, w.allSatisfy({ $0 >= "a" && $0 <= "z" }), !dict.has(w) else { return false }
+        for e in endings where w.hasSuffix(e) {
+            let stem = String(w.dropLast(e.count))
+            if e == "d" && !stem.hasSuffix("e") { continue }                 // "used", but not "thed"
+            if dict.has(stem) { return true }
+            if ["ed", "ing", "er", "ers"].contains(e) {
+                if dict.has(stem + "e") { return true }                      // "making" → "make"
+                if let l = stem.last, stem.dropLast().last == l, dict.has(String(stem.dropLast())) { return true }   // "stopped" → "stop"
+            }
+            if (e == "ed" || e == "es" || e == "er"), stem.hasSuffix("i"), dict.has(stem.dropLast() + "y") { return true }   // "tried" → "try"
+        }
+        return false
     }
 
     static func far(_ t: Tap, _ ch: Character) -> Bool {
