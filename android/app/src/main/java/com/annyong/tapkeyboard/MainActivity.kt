@@ -28,8 +28,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -149,8 +149,9 @@ private fun Title(s: String) = Text(s, style = MaterialTheme.typography.headline
     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp))
 
 /** A titled group, like a section in the iPhone app's lists. */
-private fun LazyListScope.section(header: String? = null, footer: String? = null, content: @Composable () -> Unit) {
-    item {
+@Composable
+private fun section(header: String? = null, footer: String? = null, content: @Composable () -> Unit) {
+    run {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (header != null) Text(header.uppercase(), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
@@ -205,15 +206,15 @@ private fun ProgressScreen(version: Int) {
     val adjusted = remember(version) { Insights.adjusted(keys) }
     val days = remember(version) { Insights.days }
     val brand = MaterialTheme.colorScheme.primary
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { Title("Progress") }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Title("Progress")
         if (Insights.words == 0) {
             section {
                 Text("Nothing learned yet", fontWeight = FontWeight.SemiBold)
                 Text(if (keyboardState(ctx) == KeyboardState.IN_USE) "Type a few sentences with Thumbprint, then come back to see what it has learned."
                      else "Turn on Thumbprint in the Settings tab, type a few sentences with it, then come back to see what it has learned.")
             }
-            return@LazyColumn
+            return@Column
         }
         section(footer = "“Right first time” means no autocorrect fix was needed. “Fixes kept” counts autocorrect changes you didn't undo.") {
             Row { Stat("%,d".format(Insights.learned), "taps learned", brand); Stat("%,d".format(Insights.words), "words typed", brand) }
@@ -243,7 +244,7 @@ private fun ProgressScreen(version: Int) {
             footer = "Words you kept by undoing a correction twice. Autocorrect leaves them alone now.") {
             Text(personal.sorted().joinToString(", "))
         }
-        item { Spacer(Modifier.height(16.dp)) }
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -360,8 +361,8 @@ private fun PracticeScreen(st: PracticeState) {
     box.setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_DONE) { check(); true } else false }
     val brand = MaterialTheme.colorScheme.primary
 
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { Title("Practice") }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Title("Practice")
         section("Type this", footer = "Use the Thumbprint keyboard. Autocorrect is off here, so the score shows how well Thumbprint reads your taps. Type at your normal speed and don't fix mistakes.") {
             Text(Practice.phrases[index], style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             AndroidView({ box }, Modifier.fillMaxWidth())
@@ -392,7 +393,7 @@ private fun PracticeScreen(st: PracticeState) {
             day to es.sumOf { it.second }.toDouble() / maxOf(1, es.sumOf { it.third }) * 100
         }.sortedBy { it.first }
         if (daily.size >= 2) section("Letters right, by day") { DayChart(daily, 80.0, 100.0, brand) }
-        item { Spacer(Modifier.height(16.dp)) }
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -432,8 +433,8 @@ private fun SettingsScreen(version: Int, changed: () -> Unit) {
     var confirmReset by remember { mutableStateOf(false) }
     val brand = MaterialTheme.colorScheme.primary
 
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { Title("Thumbprint") }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Title("Thumbprint")
         section {
             Text("A keyboard that learns where you actually tap. Every word you finish teaches it a little more about where your fingers land, so it reads your taps better the more you use it.")
         }
@@ -480,7 +481,7 @@ private fun SettingsScreen(version: Int, changed: () -> Unit) {
             Text("Thumbprint has no internet access at all. Everything it learns stays on this phone.")
             Secondary("Version ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName}")
         }
-        item { Spacer(Modifier.height(16.dp)) }
+        Spacer(Modifier.height(16.dp))
     }
     if (confirmReset) AlertDialog(
         onDismissRequest = { confirmReset = false },
