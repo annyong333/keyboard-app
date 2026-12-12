@@ -21,6 +21,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     private let kv = KeyboardView()
     private var cur = ""                 // the word being typed, as shown (with capitals)
     private var curTaps: [Tap] = []
+    private var glued = false            // the word started right after a letter or number, so it's only part of a word
     private var recent: [Word] = []
     private var justSpaced = false
     private var lastSpace = Date.distantPast
@@ -84,7 +85,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         super.textDidChange(textInput)
         // The cursor moved away from the word being typed (you tapped elsewhere in the text): let it go as typed.
         let before = textDocumentProxy.documentContextBeforeInput ?? ""
-        if !cur.isEmpty && !before.hasSuffix(cur) {
+        let tail = String(before.reversed().prefix { $0.isLetter || $0 == "'" || $0 == "’" }.reversed())
+        let lagging = !tail.isEmpty && cur.hasPrefix(tail)   // some apps report the text a beat late
+        if !cur.isEmpty && !before.hasSuffix(cur) && !lagging {
             cur = ""; curTaps = []
             recent.forEach { $0.canRevert = false }
         }
@@ -128,6 +131,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             if shift == 1 { shift = 0 }
             justSpaced = false
             recent.forEach { $0.canRevert = false }
+            if cur.isEmpty { glued = Autocorrect.continuesWord(proxy.documentContextBeforeInput ?? "") }
             proxy.insertText(s)
             cur += s; curTaps.append(tap)
         case .space:
@@ -292,7 +296,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         let prev = previousWord()
         var shown = typed
         if let c = chosen { shown = c }
-        else if correct && wordFeatures && brain.autocorrect, let best = suggestions(1).first { shown = shape(best, typed, prev) }
+        else if correct && !glued && wordFeatures && brain.autocorrect, let best = suggestions(1).first { shown = shape(best, typed, prev) }
         let corrected = shown != typed && chosen == nil
         let asTyped = shape(typed.lowercased(), typed, prev)
         let revertTo = asTyped.lowercased() != shown.lowercased() && asTyped.lowercased() != typed.lowercased() ? asTyped : typed
@@ -382,7 +386,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
                 let a = shape(alt, typed, ""); if !all.contains(a) { all.insert(a, at: min(1, all.count)) }
             }
             let list = Array(all.filter { $0 != typed }.prefix(2))
-            let willFix = brain.autocorrect && !all.isEmpty && all[0] != typed
+            let willFix = brain.autocorrect && !glued && !all.isEmpty && all[0] != typed
             strip = [StripItem(text: "“\(typed)”")] + list.enumerated().map { StripItem(text: $1, main: $0 == 0 && willFix) }
         } else if let w = recent.last, w.canRevert {
             strip = [StripItem(text: "“\(w.typed)”")]

@@ -65,6 +65,14 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertEqual(Contractions.previousWord("yes, "), "")
     }
 
+    func testWordGluedToANumberIsLeftAlone() {
+        XCTAssertTrue(Autocorrect.continuesWord("1"))           // "1st", "3rd"
+        XCTAssertTrue(Autocorrect.continuesWord("autocorr"))    // the rest of a word the keyboard lost track of
+        XCTAssertFalse(Autocorrect.continuesWord("I think "))
+        XCTAssertFalse(Autocorrect.continuesWord("("))
+        XCTAssertFalse(Autocorrect.continuesWord(""))
+    }
+
     /// Suggestions run on every keystroke, so they must be quick (this test target is built optimised, like the app).
     func testSuggestIsFastEnough() {
         let pp = p, t = taps("keyboarf")

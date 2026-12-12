@@ -47,6 +47,13 @@ class Dictionary(json: String) {
  * swapped letters are allowed, each at a cost. A straight port of the web lab's noisy-channel autocorrect.
  */
 object Autocorrect {
+    /** The word being started is glued to the text before it ("1" then "st"), so it's only part of a word:
+     *  autocorrect leaves it alone, or "1st" would become "1sit". */
+    fun continuesWord(before: CharSequence?): Boolean {
+        val c = before?.lastOrNull() ?: return false
+        return c.isLetter() || c.isDigit()
+    }
+
     private val SKIP = ln(0.01); private val EXTRA = ln(0.01); private val SWAP = ln(0.01)
     private const val FREQ = 1.0
     private const val MAX_EDIT = 2
