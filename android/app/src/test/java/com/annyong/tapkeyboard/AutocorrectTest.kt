@@ -108,6 +108,14 @@ class AutocorrectTest {
         assertTrue("." in Geometry.of(W, Layer.LETTERS, dot = true).keys.map { it.id })
     }
 
+    @Test fun emojiPanelLaysOutAndHits() {
+        val e = Geometry.emoji(W, Emoji.TABS[0].list)
+        assertEquals(32, e.keys.count { it.kind == Kind.SYM })
+        assertEquals(Emoji.TABS.size + 1, e.keys.count { it.id.startsWith("tab") })
+        for (k in e.keys) assertEquals(k.id, e.standardHit(k.cx, k.cy).id)
+        for (t in Emoji.TABS) assertEquals(t.name, 32, t.list.toSet().size)
+    }
+
     @Test fun practiceScoresLettersNotWords() {
         val s = Practice.score("think it", "thinl it")
         assertEquals(7, s.total); assertEquals(1, s.mistakes); assertEquals(listOf('k'), s.missed)

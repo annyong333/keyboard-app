@@ -36,6 +36,30 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     private(set) var strip: [StripItem] = []
     var globe: Bool { needsInputModeSwitchKey }
     var dot: Bool { !wordFeatures }
+    private(set) var emojiTab = 0
+    private var shownRecent: [String] = []   // "recently used" as it was when the tab opened (so it doesn't shuffle under your finger)
+
+    func geometry(_ w: Double) -> Geometry {
+        layer == .emoji ? Geometry.emoji(w, emojiTab == 0 ? shownRecent : Emoji.tabs[emojiTab - 1].list)
+            : Geometry.of(w, layer, globe: globe, dot: dot)
+    }
+
+    /// Emoji you've picked, most recent first, topped up with the usual favourites to fill the tab.
+    private var recentEmoji: [String] {
+        let saved = UserDefaults.standard.stringArray(forKey: "recentEmoji") ?? []
+        return Array((saved + Emoji.starter.filter { !saved.contains($0) }).prefix(Emoji.perPage))
+    }
+
+    private func noteEmoji(_ e: String) {
+        let saved = (UserDefaults.standard.stringArray(forKey: "recentEmoji") ?? []).filter { $0 != e }
+        UserDefaults.standard.set(Array(([e] + saved).prefix(Emoji.perPage)), forKey: "recentEmoji")
+    }
+
+    func onEmoji() {
+        if layer == .emoji { layer = .letters; autoCaps() }
+        else { layer = .emoji; emojiTab = 0; shownRecent = recentEmoji }
+        refresh()
+    }
     private(set) var theme = Theme.named(nil)
     var dark: Bool { textDocumentProxy.keyboardAppearance == .dark || traitCollection.userInterfaceStyle == .dark }
 
@@ -113,7 +137,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     // MARK: taps
 
     func onTap(_ x: Double, _ y: Double, _ w: Double) -> Key? {
-        let g = Geometry.of(w, layer, globe: globe, dot: dot)
+        let g = geometry(w)
         let std = g.standardHit(x, y)
         var key = std
         if layer == .letters && std.kind != .fn {
@@ -164,6 +188,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             } else { proxy.insertText(s) }
             justSpaced = false
             if s == "'" && layer != .letters { layer = .letters }
+            if layer == .emoji { noteEmoji(s) }
             autoCaps()
         case .fn:
             switch k.id {
@@ -182,7 +207,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
                 if !cur.isEmpty { finishWord(sep: "", correct: true) }
                 proxy.insertText("\n"); justSpaced = false
                 autoCaps()
-            default: break
+            default:
+                if k.id.hasPrefix("tab") {   // a tab of the emoji panel
+                    emojiTab = Int(k.id.dropFirst(3)) ?? 0
+                    if emojiTab == 0 { shownRecent = recentEmoji }
+                }
             }
         }
         refresh()
@@ -371,7 +400,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             refresh(); return
         }
         let typed = cur
-        if i == 0 { finishWord(sep: " ", correct: false, chosen: typed); brain.keptWord(typed.lowercased()) }
+        if strip[i].emoji {   // the word as space would leave it, then the emoji
+            let e = strip[i].text
+            finishWord(sep: " ", correct: true)
+            textDocumentProxy.insertText(e + " ")
+            noteEmoji(e)
+            recent.last?.canRevert = false; justSpaced = false
+        }
+        else if i == 0 { finishWord(sep: " ", correct: false, chosen: typed); brain.keptWord(typed.lowercased()) }
         else { finishWord(sep: " ", correct: false, chosen: strip[i].text) }
         autoCaps()
         refresh()
@@ -411,7 +447,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             let fix: String? = fixed == typed ? nil : fixed
             var list = Array(all.filter { $0 != typed }.prefix(2))
             if let f = fix, !list.contains(f) { list = [f] + list.prefix(1) }
-            strip = [StripItem(text: "“\(typed)”")] + list.map { StripItem(text: $0, main: $0 == fix) }
+            var items = list.map { StripItem(text: $0, main: $0 == fix) }
+            // An emoji for the word ("pizza" → 🍕) takes the last slot; tapping it adds it after the word.
+            if wordFeatures, let e = Emoji.words[fixed.lowercased()] ?? Emoji.words[typed.lowercased()] {
+                let keep = items.first { $0.main } ?? items.first
+                items = (keep.map { [$0] } ?? []) + [StripItem(text: e, emoji: true)]
+            }
+            strip = [StripItem(text: "“\(typed)”")] + items
         } else if let w = recent.last, w.canRevert {
             strip = [StripItem(text: "“\(w.typed)”")]
         } else {

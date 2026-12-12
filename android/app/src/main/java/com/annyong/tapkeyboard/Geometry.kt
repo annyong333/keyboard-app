@@ -6,7 +6,7 @@ import kotlin.math.max
 import kotlin.math.sign
 
 enum class Kind { LETTER, SPACE, SYM, FN }
-enum class Layer { LETTERS, SYM1, SYM2 }
+enum class Layer { LETTERS, SYM1, SYM2, EMOJI }
 
 /**
  * One key. [ch] is set for the keys the learning model knows (a-z and space); [out] is the text a key types.
@@ -22,7 +22,7 @@ class Key(
 
 /** Key positions in dp for a keyboard [W] dp wide. Same proportions as the web lab, so learned offsets carry the same meaning.
  *  [dot] adds a full-stop key, for fields where double-space doesn't type one (email, web addresses, passwords, numbers). */
-class Geometry private constructor(val W: Float, val layer: Layer, val dot: Boolean) {
+class Geometry private constructor(val W: Float, val layer: Layer, val dot: Boolean, private val emojis: List<String> = emptyList()) {
     val side = 3f; val gap = 6f; val keyH = 42f; val rowGap = 12f; val top = 8f
     val keyW = (W - 2 * side - 9 * gap) / 10
     val px = keyW + gap
@@ -43,7 +43,9 @@ class Geometry private constructor(val W: Float, val layer: Layer, val dot: Bool
         }
     }
 
-    init {
+    init { if (layer == Layer.EMOJI) buildEmoji() else buildKeys() }
+
+    private fun buildKeys() {
         val fnW = keyW * 1.33f
         when (layer) {
             Layer.LETTERS -> {
@@ -52,7 +54,7 @@ class Geometry private constructor(val W: Float, val layer: Layer, val dot: Bool
                 add("shift", null, null, Kind.FN, side, 2, fnW, "⇧")
                 row("zxcvbnm", 2, side + 1.5f * px)
             }
-            Layer.SYM1, Layer.SYM2 -> {
+            else -> {
                 row(if (layer == Layer.SYM1) "1234567890" else "[]{}#%^*+=", 0, side)
                 row(if (layer == Layer.SYM1) "-/:;()\$&@\"" else "_\\|~<>€£¥•", 1, side)
                 if (layer == Layer.SYM1) add("sym2", null, null, Kind.FN, side, 2, fnW, "#+=")
@@ -80,8 +82,26 @@ class Geometry private constructor(val W: Float, val layer: Layer, val dot: Bool
         for (k in keys) if (k.ch != null) byCh[k.ch] = k
     }
 
+    /** The emoji panel: 4 rows of 8 emoji above a row of ABC, the tabs and delete (same as the iPhone panel). */
+    private fun buildEmoji() {
+        val cw = (W - 2 * side) / 8; val chH = (3 * py - rowGap) / 4
+        for ((i, e) in emojis.take(32).withIndex()) {
+            keys.add(Key("e$i", null, e, Kind.SYM, side + (i % 8) * cw, top + (i / 8) * chH, cw, chH, i / 8, e, 0f))
+        }
+        val tabs = listOf(Emoji.RECENT_ICON) + Emoji.TABS.map { it.icon }
+        val f2 = keyW * 1.3f; val y3 = top + 3 * py
+        keys.add(Key("abc", null, null, Kind.FN, side, y3, f2, keyH, 4, "ABC", 0f))
+        val tx = side + f2 + gap; val tw = (W - 2 * side - 2 * f2 - 2 * gap) / tabs.size
+        for ((i, t) in tabs.withIndex()) keys.add(Key("tab$i", null, null, Kind.FN, tx + i * tw, y3, tw, keyH, 4, t, 0f))
+        keys.add(Key("del", null, null, Kind.FN, W - side - f2, y3, f2, keyH, 4, "⌫", 0f))
+    }
+
     /** The plain keyboard: each key owns its rectangle plus half the gap around it. */
     fun standardHit(x: Float, y: Float): Key {
+        if (layer == Layer.EMOJI) {   // rows of different heights here: the nearest key in both directions
+            fun d(k: Key): Float { val a = max(0f, abs(x - k.cx) - k.w / 2); val b = max(0f, abs(y - k.cy) - k.h / 2); return a * a + b * b }
+            return keys.minBy { d(it) }
+        }
         val r = floor((y - top + rowGap / 2) / py).toInt().coerceIn(0, 3)
         var best = keys[0]; var bd = Float.MAX_VALUE
         for (k in keys) {
@@ -99,6 +119,9 @@ class Geometry private constructor(val W: Float, val layer: Layer, val dot: Bool
             val w = Math.round(W).toFloat()
             return cache.getOrPut("$w/$layer/$dot") { Geometry(w, layer, dot) }
         }
+
+        /** The emoji panel showing [emojis] (up to 32), with a tab for "recently used" and one per category. Not cached. */
+        fun emoji(W: Float, emojis: List<String>) = Geometry(Math.round(W).toFloat(), Layer.EMOJI, false, emojis)
 
         /** Offset of a tap from a key's centre (wide keys measure x from their centre line). */
         fun offsetTo(k: Key, x: Float, y: Float): DoubleArray {

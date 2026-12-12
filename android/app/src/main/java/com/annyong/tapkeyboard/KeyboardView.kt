@@ -18,7 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 
 /** One slot in the suggestion strip above the keys. */
-class StripItem(val text: String, val main: Boolean = false)
+class StripItem(val text: String, val main: Boolean = false, val emoji: Boolean = false)   // emoji: added after the word
 
 /** Draws the suggestion strip and the keys, and reports where each finger lands (in dp). */
 @SuppressLint("ViewConstructor")
@@ -35,6 +35,12 @@ class KeyboardView(ctx: Context, private val host: Host) : View(ctx) {
         fun onStrip(i: Int)
         /** The thumbprint button (top left): opens the Thumbprint app. */
         fun onLogo()
+        /** The emoji button (top right): opens or closes the emoji panel. */
+        fun onEmoji()
+        /** Which emoji tab is showing (0 = recently used). */
+        val emojiTab: Int
+        /** The keys as they are now (letters, symbols or the emoji panel) for a keyboard [w] dp wide. */
+        fun geometry(w: Float): Geometry
     }
 
     private val d = resources.displayMetrics.density
@@ -79,7 +85,8 @@ class KeyboardView(ctx: Context, private val host: Host) : View(ctx) {
         paintArea(c, pal.bg, 0f, 0f, width.toFloat(), height.toFloat())
         paintArea(c, pal.stripBg, 0f, 0f, width.toFloat(), stripH * d)
         drawStrip(c)
-        val g = Geometry.of(widthDp, host.layer, host.dot)
+        val g = host.geometry(widthDp)
+        val emoji = host.layer == Layer.EMOJI
         val now = SystemClock.uptimeMillis()
         val top = stripH * d
         for (k in g.keys) {
@@ -87,6 +94,14 @@ class KeyboardView(ctx: Context, private val host: Host) : View(ctx) {
             val hit = (lit[k.id] ?: 0) > now
             val isRet = k.id == "ret"
             val isFn = k.kind == Kind.FN && !isRet && !(k.id == "shift" && host.shift > 0)
+            if (emoji && (k.kind == Kind.SYM || k.id.startsWith("tab"))) {
+                // Emoji and tabs sit on the background like Apple's panel; the open tab gets a key behind it.
+                if (hit || k.id == "tab${host.emojiTab}") { fill.color = rgba(if (hit) pal.hit else pal.key); c.drawRoundRect(rect, 6 * d, 6 * d, fill) }
+                text.color = rgba(pal.keyText); text.typeface = Typeface.DEFAULT
+                text.textSize = (if (k.kind == Kind.SYM) 28 else 20) * d
+                c.drawText(k.label, rect.centerX(), rect.centerY() - (text.descent() + text.ascent()) / 2, text)
+                continue
+            }
             if (!isFn && !isRet) { fill.color = rgba(pal.shadow); rect.offset(0f, 1f * d); c.drawRoundRect(rect, 6 * d, 6 * d, fill); rect.offset(0f, -1f * d) }
             fill.color = rgba(when { hit -> pal.hit; isRet -> pal.ret; isFn -> pal.fn; else -> pal.key })
             c.drawRoundRect(rect, 6 * d, 6 * d, fill)
@@ -108,9 +123,12 @@ class KeyboardView(ctx: Context, private val host: Host) : View(ctx) {
     private fun drawStrip(c: Canvas) {
         val items = host.strip
         drawThumbprint(c, logoW * d / 2, stripH * d / 2, 22 * d, rgba(pal.mark))
+        // The emoji button (top right), the same size as the thumbprint button.
+        text.textSize = 22 * d; text.typeface = Typeface.DEFAULT; text.color = rgba(pal.mark)
+        c.drawText(if (host.layer == Layer.EMOJI) "⌨️" else "🙂", width - logoW * d / 2, stripH * d / 2 - (text.descent() + text.ascent()) / 2, text)
         if (items.isEmpty()) return
         val x0 = logoW * d
-        val slot = (width - x0) / 3f
+        val slot = (width - x0 - logoW * d) / 3f
         for ((i, it) in items.withIndex()) {
             if (i > 2) break
             text.color = rgba(if (it.main) pal.stripMain else pal.stripText)
@@ -155,7 +173,8 @@ class KeyboardView(ctx: Context, private val host: Host) : View(ctx) {
                 val x = e.getX(i); val y = e.getY(i)
                 if (y < stripH * d) {
                     if (x < logoW * d) host.onLogo()
-                    else host.onStrip(((x - logoW * d) / ((width - logoW * d) / 3f)).toInt().coerceIn(0, 2))
+                    else if (x > width - logoW * d) host.onEmoji()
+                    else host.onStrip(((x - logoW * d) / ((width - 2 * logoW * d) / 3f)).toInt().coerceIn(0, 2))
                     invalidate(); return true
                 }
                 val k = host.onTap(x / d, y / d - stripH, widthDp)

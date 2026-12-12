@@ -41,6 +41,29 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     private var userShift = false              // shift is on because you pressed it (not because a sentence starts)
     private var capByHand = false              // the word being typed started with a capital you pressed shift for
     override val dot get() = !wordFeatures
+    override var emojiTab = 0
+    private var shownRecent: List<String> = emptyList()   // "recently used" as it was when the tab opened (so it doesn't shuffle under your finger)
+
+    override fun geometry(w: Float): Geometry =
+        if (layer == Layer.EMOJI) Geometry.emoji(w, if (emojiTab == 0) shownRecent else Emoji.TABS[emojiTab - 1].list)
+        else Geometry.of(w, layer, dot)
+
+    /** Emoji you've picked, most recent first, topped up with the usual favourites to fill the tab. */
+    private fun recentEmoji(): List<String> {
+        val saved = Brain.settings.getString("recentEmoji", "")!!.split(" ").filter { it.isNotEmpty() }
+        return (saved + Emoji.STARTER.filter { it !in saved }).take(Emoji.PER_PAGE)
+    }
+
+    private fun noteEmoji(e: String) {
+        val saved = Brain.settings.getString("recentEmoji", "")!!.split(" ").filter { it.isNotEmpty() && it != e }
+        Brain.settings.edit().putString("recentEmoji", (listOf(e) + saved).take(Emoji.PER_PAGE).joinToString(" ")).apply()
+    }
+
+    override fun onEmoji() {
+        if (layer == Layer.EMOJI) { layer = Layer.LETTERS; autoCaps() }
+        else { layer = Layer.EMOJI; emojiTab = 0; shownRecent = recentEmoji() }
+        refresh()
+    }
     override var strip: List<StripItem> = emptyList()
 
     override fun onCreate() { super.onCreate(); Brain.start(this) }
@@ -99,7 +122,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     // ---------- taps ----------
 
     override fun onTap(x: Float, y: Float, w: Float): Key? {
-        val g = Geometry.of(w, layer, dot)
+        val g = geometry(w)
         val std = g.standardHit(x, y)
         var key = std
         if (layer == Layer.LETTERS && std.kind != Kind.FN) {
@@ -157,6 +180,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 }
                 justSpaced = false
                 if (s == "'" && layer != Layer.LETTERS) layer = Layer.LETTERS
+                if (layer == Layer.EMOJI) noteEmoji(s)
                 autoCaps()
             }
             Kind.FN -> when (k.id) {
@@ -175,6 +199,10 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                     if (cur.isNotEmpty()) finishWord("", correct = true)
                     enter()
                     autoCaps()
+                }
+                else -> if (k.id.startsWith("tab")) {
+                    emojiTab = k.id.removePrefix("tab").toIntOrNull() ?: 0
+                    if (emojiTab == 0) shownRecent = recentEmoji()
                 }
             }
         }
@@ -335,7 +363,12 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
             refresh(); return
         }
         val typed = cur.toString()
-        if (i == 0) {
+        if (item.emoji) {   // the word as space would leave it, then the emoji
+            finishWord(" ", correct = true)
+            currentInputConnection?.commitText(item.text + " ", 1)
+            noteEmoji(item.text)
+            recent.lastOrNull()?.canRevert = false; justSpaced = false
+        } else if (i == 0) {
             finishWord(" ", correct = false, chosen = typed)
             Brain.keptWord(typed.lowercase())
         } else {
@@ -369,7 +402,11 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 val fix = if (fixing()) autoFixed(typed, prev).takeIf { it != typed } else null
                 var list = all.filter { it != typed }.take(2)
                 if (fix != null && fix !in list) list = listOf(fix) + list.take(1)
-                listOf(StripItem("“$typed”")) + list.map { StripItem(it, main = it == fix) }
+                var items = list.map { StripItem(it, main = it == fix) }
+                // An emoji for the word ("pizza" → 🍕) takes the last slot; tapping it adds it after the word.
+                val e = if (wordFeatures) Emoji.WORDS[(fix ?: typed).lowercase()] ?: Emoji.WORDS[typed.lowercase()] else null
+                if (e != null) items = listOfNotNull(items.firstOrNull { it.main } ?: items.firstOrNull()) + StripItem(e, emoji = true)
+                listOf(StripItem("“$typed”")) + items
             }
             recent.lastOrNull()?.canRevert == true -> listOf(StripItem("“${recent.last().typed}”"))
             else -> emptyList()
