@@ -28,6 +28,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     private var view: KeyboardView? = null
     private val cur = StringBuilder()          // the word being typed, as shown (with capitals)
     private val curTaps = ArrayList<Tap>()
+    private var glued = false                  // the word started right after a letter or number, so it's only part of a word
     private val recent = ArrayList<Word>()
     private var justSpaced = false             // last thing typed was the space after a word
     private var lastSpace = 0L
@@ -117,6 +118,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 justSpaced = false
                 recent.forEach { it.canRevert = false }
                 if (rawField) { ic.commitText(c.toString(), 1); refresh(); return }
+                if (cur.isEmpty()) glued = Autocorrect.continuesWord(ic.getTextBeforeCursor(1, 0))
                 cur.append(c); curTaps.add(tap)
                 ic.setComposingText(cur, 1)
             }
@@ -253,8 +255,9 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         val prev = previousWord()
         var shown = typed
         if (chosen != null) shown = chosen
-        else if (correct && wordFeatures && Brain.autocorrect) {
-            val best = suggestions(1).firstOrNull()
+        else if (correct && !glued && wordFeatures && Brain.autocorrect) {
+            // A single letter is left as typed ("d" isn't a mistyped "do"); only "i" becomes "I".
+            val best = if (typed.length == 1) typed.lowercase() else suggestions(1).firstOrNull()
             if (best != null) shown = shape(best, typed, prev)
         }
         val corrected = shown != typed && chosen == null
@@ -341,7 +344,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 val alt = raw.firstOrNull()?.let { Contractions.alternative(it, prev) }
                 if (alt != null) { val a = shape(alt, typed, ""); if (a !in all) all.add(minOf(1, all.size), a) }
                 val list = all.filter { it != typed }.take(2)
-                val willFix = Brain.autocorrect && all.isNotEmpty() && all[0] != typed
+                val willFix = Brain.autocorrect && !glued && typed.length > 1 && all.isNotEmpty() && all[0] != typed
                 listOf(StripItem("“$typed”")) + list.mapIndexed { i, s -> StripItem(s, main = i == 0 && willFix) }
             }
             recent.lastOrNull()?.canRevert == true -> listOf(StripItem("“${recent.last().typed}”"))

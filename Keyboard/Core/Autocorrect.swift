@@ -165,6 +165,13 @@ enum Autocorrect {
     }
 
     /// True when a tap is clearly aimed somewhere else (more than ~2 keys away): such taps teach nothing.
+    /// The word being started is glued to the text before it ("1" then "st", or the rest of a word the keyboard lost
+    /// track of), so it's only part of a word: autocorrect leaves it alone, or "1st" would become "1sit".
+    static func continuesWord(_ before: String) -> Bool {
+        guard let c = before.last else { return false }
+        return c.isLetter || c.isNumber
+    }
+
     static func far(_ t: Tap, _ ch: Character) -> Bool {
         let g = Geometry.of(t.w), o = Geometry.offset(g.byCh[ch]!, t.x, t.y)
         return hypot(o.dx / g.px, o.dy / g.py) > 2.2

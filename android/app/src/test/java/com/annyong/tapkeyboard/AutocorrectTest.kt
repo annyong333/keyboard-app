@@ -1,6 +1,7 @@
 package com.annyong.tapkeyboard
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -52,6 +53,14 @@ class AutocorrectTest {
     }
 
     // Apostrophe words (Bill's first real-phone test: "im" became "in", and "its" never became "it's").
+    @Test fun wordGluedToANumberIsLeftAlone() {
+        assertTrue(Autocorrect.continuesWord("1"))
+        assertTrue(Autocorrect.continuesWord("autocorr"))
+        assertFalse(Autocorrect.continuesWord("I think "))
+        assertFalse(Autocorrect.continuesWord(""))
+        assertFalse(Autocorrect.continuesWord(null))
+    }
+
     @Test fun imIsNotReadAsIn() {
         val t = taps("im").toMutableList()
         val m = g.byCh['m']!!; val n = g.byCh['n']!!
