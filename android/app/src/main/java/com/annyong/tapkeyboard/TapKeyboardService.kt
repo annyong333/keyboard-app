@@ -256,7 +256,8 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         var shown = typed
         if (chosen != null) shown = chosen
         else if (correct && !glued && wordFeatures && Brain.autocorrect) {
-            val best = suggestions(1).firstOrNull()
+            // A single letter is left as typed ("d" isn't a mistyped "do"); only "i" becomes "I".
+            val best = if (typed.length == 1) typed.lowercase() else suggestions(1).firstOrNull()
             if (best != null) shown = shape(best, typed, prev)
         }
         val corrected = shown != typed && chosen == null
@@ -343,7 +344,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 val alt = raw.firstOrNull()?.let { Contractions.alternative(it, prev) }
                 if (alt != null) { val a = shape(alt, typed, ""); if (a !in all) all.add(minOf(1, all.size), a) }
                 val list = all.filter { it != typed }.take(2)
-                val willFix = Brain.autocorrect && !glued && all.isNotEmpty() && all[0] != typed
+                val willFix = Brain.autocorrect && !glued && typed.length > 1 && all.isNotEmpty() && all[0] != typed
                 listOf(StripItem("“$typed”")) + list.mapIndexed { i, s -> StripItem(s, main = i == 0 && willFix) }
             }
             recent.lastOrNull()?.canRevert == true -> listOf(StripItem("“${recent.last().typed}”"))
