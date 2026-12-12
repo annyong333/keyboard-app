@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -35,17 +37,9 @@ class KeyboardView(ctx: Context, private val host: Host) : View(ctx) {
 
     private val d = resources.displayMetrics.density
     private val stripH = 44f
-    private val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    // "Classic" theme: Apple-like greys with a violet return key and thumbprint button.
-    private val cBg = if (night) 0xFF2B2B2E.toInt() else 0xFFD1D3D9.toInt()
-    private val cKey = if (night) 0xFF6B6B70.toInt() else 0xFFFFFFFF.toInt()
-    private val cFn = if (night) 0xFF47474B.toInt() else 0xFFABB0BA.toInt()
-    private val cRet = if (night) 0xFF7B5CFF.toInt() else 0xFF5B3FD0.toInt()
-    private val cHit = if (night) 0xFF8E8E93.toInt() else 0xFFC7CBD3.toInt()
-    private val cText = if (night) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
-    private val cSub = if (night) 0xFFAAAAAA.toInt() else 0xFF6B6F76.toInt()
-    private val cMark = if (night) 0xFFA68CFF.toInt() else 0xFF5B3FD0.toInt()
-    private val cShadow = if (night) 0xFF000000.toInt() else 0xFF888B90.toInt()
+    private val night get() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    /** The theme picked in the app's Settings, read on every draw so a change shows the next time the keyboard opens. */
+    private var pal = Brain.theme.palette(night)
     private val logoW = 44f
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val path = Path()
@@ -69,8 +63,19 @@ class KeyboardView(ctx: Context, private val host: Host) : View(ctx) {
         setMeasuredDimension(w, h.toInt())
     }
 
+    /** Fills [r] with one colour, or a top-left to bottom-right gradient when [colors] has two. */
+    private fun paintArea(c: Canvas, colors: LongArray, l: Float, t: Float, r: Float, b: Float) {
+        if (colors.size >= 2) {
+            fill.shader = LinearGradient(l, t, r, b, rgba(colors[0]), rgba(colors[1]), Shader.TileMode.CLAMP)
+            c.drawRect(l, t, r, b, fill)
+            fill.shader = null
+        } else if (colors.isNotEmpty()) { fill.color = rgba(colors[0]); c.drawRect(l, t, r, b, fill) }
+    }
+
     override fun onDraw(c: Canvas) {
-        c.drawColor(cBg)
+        pal = Brain.theme.palette(night)
+        paintArea(c, pal.bg, 0f, 0f, width.toFloat(), height.toFloat())
+        paintArea(c, pal.stripBg, 0f, 0f, width.toFloat(), stripH * d)
         drawStrip(c)
         val g = Geometry.of(widthDp, host.layer)
         val now = SystemClock.uptimeMillis()
@@ -80,13 +85,13 @@ class KeyboardView(ctx: Context, private val host: Host) : View(ctx) {
             val hit = (lit[k.id] ?: 0) > now
             val isRet = k.id == "ret"
             val isFn = k.kind == Kind.FN && !isRet && !(k.id == "shift" && host.shift > 0)
-            if (!isFn && !isRet) { fill.color = cShadow; rect.offset(0f, 1f * d); c.drawRoundRect(rect, 6 * d, 6 * d, fill); rect.offset(0f, -1f * d) }
-            fill.color = when { hit -> cHit; isRet -> cRet; isFn -> cFn; else -> cKey }
+            if (!isFn && !isRet) { fill.color = rgba(pal.shadow); rect.offset(0f, 1f * d); c.drawRoundRect(rect, 6 * d, 6 * d, fill); rect.offset(0f, -1f * d) }
+            fill.color = rgba(when { hit -> pal.hit; isRet -> pal.ret; isFn -> pal.fn; else -> pal.key })
             c.drawRoundRect(rect, 6 * d, 6 * d, fill)
             var label = k.label
             if (k.kind == Kind.LETTER && host.shift > 0) label = label.uppercase()
             if (k.id == "shift" && host.shift == 2) label = "⇪"
-            text.color = if (isRet) 0xFFFFFFFF.toInt() else cText
+            text.color = rgba(when { isRet -> pal.retText; k.kind == Kind.FN -> pal.fnText; else -> pal.keyText })
             text.typeface = Typeface.DEFAULT
             text.textSize = when {
                 k.kind == Kind.LETTER -> 23 * d
@@ -100,19 +105,19 @@ class KeyboardView(ctx: Context, private val host: Host) : View(ctx) {
 
     private fun drawStrip(c: Canvas) {
         val items = host.strip
-        drawThumbprint(c, logoW * d / 2, stripH * d / 2, 22 * d, cMark)
+        drawThumbprint(c, logoW * d / 2, stripH * d / 2, 22 * d, rgba(pal.mark))
         if (items.isEmpty()) return
         val x0 = logoW * d
         val slot = (width - x0) / 3f
         for ((i, it) in items.withIndex()) {
             if (i > 2) break
-            text.color = if (it.main) cText else cSub
+            text.color = rgba(if (it.main) pal.stripMain else pal.stripText)
             text.typeface = if (it.main) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             text.textSize = 17 * d
             var s = it.text
             while (s.length > 2 && text.measureText(s) > slot - 12 * d) s = s.dropLast(2) + "…"
             c.drawText(s, x0 + slot * i + slot / 2, stripH * d / 2 - (text.descent() + text.ascent()) / 2, text)
-            if (i > 0) { fill.color = cSub; c.drawRect(x0 + slot * i, 12 * d, x0 + slot * i + 1, (stripH - 12) * d, fill) }
+            if (i > 0) { fill.color = rgba(pal.stripText); c.drawRect(x0 + slot * i, 12 * d, x0 + slot * i + 1, (stripH - 12) * d, fill) }
         }
     }
 

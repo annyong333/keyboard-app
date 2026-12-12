@@ -56,7 +56,7 @@ for _ in range(30):
 print("keyboards installed:", adb("shell", "ime", "list", "-a", "-s").split())
 adb("shell", "ime", "enable", IME)
 adb("shell", "ime", "set", f"{PKG}/.TapKeyboardService")
-adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
+adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity", "--activity-single-top", "--ei", "tab", "2")   # Settings tab, with "Try it here"
 time.sleep(3)
 shot("1-setup-screen")
 root = dump()
@@ -73,6 +73,9 @@ m = re.search(r"Window\{[^}]*InputMethod\}.*?mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)
 if m:
     fx0, fy0, fx1, fy1 = map(int, m.groups())
     if fy1 - fy0 >= int(200 * density): kx0, kx1, ky1 = fx0, fx1, fy1; ky0 = fy1 - int(264 * density)
+# Phones with gesture navigation show a bar under the keyboard (48 dp on a Pixel); pass KB_BOTTOM_INSET_DP=48 there.
+inset = int(float(os.environ.get("KB_BOTTOM_INSET_DP", "0")) * density)
+ky0 -= inset; ky1 -= inset
 print("keyboard on screen at", kx0, ky0, kx1, ky1)
 W = (kx1 - kx0) / density
 keys = layout(W)
@@ -109,17 +112,17 @@ check("contraction gets its apostrophe", text(), "Don't ")
 shot("4-dont")
 for c in "the ": tap(c)
 
-# Learning: close the keyboard, reopen the app, and read its "What it has learned" numbers.
+# Learning: close the keyboard, open the app's Progress tab, and read its "taps learned" number.
 adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
-adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity"); time.sleep(3)
-adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)   # put the keyboard away
-for _ in range(3): adb("shell", "input", "swipe", str(sw // 2), str(int(sh * 0.7)), str(sw // 2), str(int(sh * 0.2)), "300")
-time.sleep(1)
-shot("5-learned")
-learned = " ".join(n.get("text") or "" for n in dump().iter("node"))
-m = re.search(r"Taps learned from: (\d+)", learned)
-print("stats:", re.findall(r"(Words typed: \d+|Taps learned from: \d+|Autocorrections: [^W]*)", learned))
-check("it learned from the words typed", bool(m) and int(m.group(1)) > 0, True)
+adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity", "--activity-single-top", "--ei", "tab", "0"); time.sleep(3)
+shot("5-progress")
+texts = [n.get("text") or "" for n in dump().iter("node") if n.get("text")]
+print("progress screen:", texts[:12])
+learned = texts[texts.index("taps learned") - 1] if "taps learned" in texts else "0"
+check("it learned from the words typed", int(learned.replace(",", "") or 0) > 0, True)
+# The other tabs open without crashing.
+for name, tab in (("6-practice", "1"), ("7-settings", "2")):
+    adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity", "--activity-single-top", "--ei", "tab", tab); time.sleep(2); shot(name)
 
 crash = adb("logcat", "-d", "-b", "crash", check=False)
 check("no crashes", PKG in crash, False)

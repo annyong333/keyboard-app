@@ -22,6 +22,20 @@ object Brain {
     val personal = LinkedHashSet<String>()
     private var unsaved = 0
 
+    // For the Progress tab (same data as the iPhone version records).
+    /** Per day ("2026-12-12"): words, corrections, undos, learned. */
+    val days = HashMap<String, IntArray>()
+    /** Each letter's last taps, as offsets from the key centre in key widths / heights. */
+    val recent = HashMap<Char, ArrayDeque<FloatArray>>()
+    /** Taps learned from, per letter a-z. */
+    val keyTaps = IntArray(26)
+    /** Times a letter was mistyped (found when autocorrect fixed a word). */
+    val keyErrors = IntArray(26)
+    /** Keyboard width in dp, to draw the model at the right scale. */
+    @Volatile var width = 0f
+    private const val RECENT_PER_KEY = 60
+    private val DAY_FIELDS = listOf("words", "corrections", "undos", "learned")
+
     @Synchronized
     fun start(ctx: Context) {
         if (started) return
@@ -36,6 +50,17 @@ object Brain {
                 model.load(o.getJSONObject("model"))
                 o.optJSONArray("personal")?.let { a -> for (i in 0 until a.length()) personal.add(a.getString(i)) }
                 o.optJSONObject("kept")?.let { k -> for (w in k.keys()) kept[w] = k.getInt(w) }
+                o.optJSONObject("days")?.let { ds -> for (k in ds.keys()) { val a = ds.getJSONArray(k); days[k] = IntArray(4) { a.optInt(it) } } }
+                o.optJSONObject("recent")?.let { r ->
+                    for (k in r.keys()) {
+                        val a = r.getJSONArray(k); val q = ArrayDeque<FloatArray>()
+                        for (i in 0 until a.length() / 2) q.add(floatArrayOf(a.getDouble(2 * i).toFloat(), a.getDouble(2 * i + 1).toFloat()))
+                        recent[k[0]] = q
+                    }
+                }
+                o.optJSONArray("keyTaps")?.let { a -> if (a.length() == 26) for (i in 0 until 26) keyTaps[i] = a.getInt(i) }
+                o.optJSONArray("keyErrors")?.let { a -> if (a.length() == 26) for (i in 0 until 26) keyErrors[i] = a.getInt(i) }
+                width = o.optDouble("width", 0.0).toFloat()
             }
         } catch (e: Exception) { model.reset() }
         Thread {
@@ -47,8 +72,37 @@ object Brain {
 
     val autocorrect get() = settings.getBoolean("autocorrect", true)
     val haptics get() = settings.getBoolean("haptics", true)
+    /** The keyboard's look (a [Theme] id), picked in the app's Settings. */
+    val theme get() = Theme.named(settings.getString("theme", Theme.DEFAULT_ID))
 
-    fun count(name: String, by: Int = 1) { stats.edit().putInt(name, stats.getInt(name, 0) + by).apply() }
+    @Synchronized
+    fun count(name: String, by: Int = 1) {
+        stats.edit().putInt(name, stats.getInt(name, 0) + by).apply()
+        val f = DAY_FIELDS.indexOf(name)
+        if (f >= 0) days.getOrPut(dayKey()) { IntArray(4) }[f] += by
+    }
+
+    fun dayKey(t: Long = System.currentTimeMillis()): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(t))
+
+    /** One tap the keyboard learned from: where it landed relative to the key, in key widths and heights. */
+    @Synchronized
+    fun noteTap(c: Char, dx: Float, dy: Float) {
+        val i = c - 'a'
+        if (i !in 0 until 26) return
+        keyTaps[i]++
+        val q = recent.getOrPut(c) { ArrayDeque() }
+        q.add(floatArrayOf(dx, dy))
+        while (q.size > RECENT_PER_KEY) q.removeFirst()
+    }
+
+    /** Autocorrect fixed a word: the letters you meant but missed. */
+    @Synchronized
+    fun noteMistyped(typed: String, meant: String) {
+        val t = typed.lowercase(); val m = meant.lowercase()
+        if (t.length != m.length) return
+        for (j in t.indices) if (t[j] != m[j]) { val i = m[j] - 'a'; if (i in 0 until 26) keyErrors[i]++ }
+    }
     fun stat(name: String) = stats.getInt(name, 0)
 
     /** You undid a correction to keep this word. */
@@ -76,6 +130,13 @@ object Brain {
             .put("model", model.toJson())
             .put("personal", JSONArray(personal.toList()))
             .put("kept", JSONObject(kept as Map<*, *>))
+            .put("days", JSONObject().apply { for ((k, v) in days) put(k, JSONArray(v.toList())) })
+            .put("recent", JSONObject().apply {
+                for ((c, q) in recent) put(c.toString(), JSONArray().apply { for (p in q) { put(p[0].toDouble()); put(p[1].toDouble()) } })
+            })
+            .put("keyTaps", JSONArray(keyTaps.toList()))
+            .put("keyErrors", JSONArray(keyErrors.toList()))
+            .put("width", width.toDouble())
         val tmp = File(file.parentFile, "brain.json.tmp")
         tmp.writeText(o.toString())
         tmp.renameTo(file)
@@ -84,7 +145,8 @@ object Brain {
     @Synchronized
     fun resetLearning() {
         model.reset()
-        stats.edit().putInt("learned", 0).apply()
+        stats.edit().clear().apply()
+        days.clear(); recent.clear(); keyTaps.fill(0); keyErrors.fill(0)
         save()
     }
 }

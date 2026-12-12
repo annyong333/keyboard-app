@@ -61,6 +61,22 @@ class AutocorrectTest {
         assertFalse(Autocorrect.continuesWord(null))
     }
 
+    @Test fun practiceScoresLettersNotWords() {
+        val s = Practice.score("think it", "thinl it")
+        assertEquals(7, s.total); assertEquals(1, s.mistakes); assertEquals(listOf('k'), s.missed)
+        assertEquals(setOf(4), s.wrongTyped)
+        val m = Practice.score("the", "te")          // a missing letter
+        assertEquals(1, m.mistakes); assertEquals(listOf('h'), m.missed)
+        assertEquals(0, Practice.score("I'm here", "I’m here").mistakes)   // curly apostrophe counts
+        assertEquals("e ×2, r", Practice.tally(listOf('e', 'r', 'e')))
+    }
+
+    @Test fun themeColoursConvertToArgb() {
+        assertEquals(0xFF5B3FD0.toInt(), rgba(0x5B3FD0FFL))
+        assertEquals(0x3DFFFFFF, rgba(0xFFFFFF3DL))
+        assertEquals("classic", Theme.named(null).id)
+    }
+
     @Test fun imIsNotReadAsIn() {
         val t = taps("im").toMutableList()
         val m = g.byCh['m']!!; val n = g.byCh['n']!!

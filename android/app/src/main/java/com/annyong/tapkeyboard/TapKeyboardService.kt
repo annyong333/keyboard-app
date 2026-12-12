@@ -263,7 +263,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         val corrected = shown != typed && chosen == null
         val asTyped = shape(typed.lowercase(), typed, prev)
         val revertTo = if (!asTyped.equals(shown, true) && !asTyped.equals(typed, true)) asTyped else typed
-        if (corrected) Brain.count("corrections")
+        if (corrected) { Brain.count("corrections"); Brain.noteMistyped(typed, shown) }
         Brain.count("words")
         ic.commitText(shown + sep, 1)
         recent.add(Word(ArrayList(curTaps), typed, shown, sep, corrected, revertTo))
@@ -295,6 +295,8 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 val g = Geometry.of(t.w)
                 val o = Geometry.offsetTo(g.byCh[ch]!!, t.x, t.y)
                 model.learn(TapModel.ALPHA.indexOf(ch), o[0], o[1], model.params(g))
+                Brain.noteTap(ch, (o[0] / g.px).toFloat(), (o[1] / g.py).toFloat())
+                Brain.width = t.w
                 n++
             }
         }
@@ -303,7 +305,10 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     }
 
     override fun onLogo() {
-        startActivity(android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        // Opens the app on its Settings tab (themes and the rest), like the iPhone version.
+        startActivity(android.content.Intent(this, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_SETTINGS)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
     }
 
     override fun onStrip(i: Int) {
