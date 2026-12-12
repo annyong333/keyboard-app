@@ -31,8 +31,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
 
     private(set) var layer: Layer = .letters
     private(set) var shift = 0           // 0 off, 1 next letter only, 2 caps lock
+    private var userShift = false        // shift is on because you pressed it (not because a sentence starts)
+    private var capByHand = false        // the word being typed started with a capital you pressed shift for
     private(set) var strip: [StripItem] = []
     var globe: Bool { needsInputModeSwitchKey }
+    var dot: Bool { !wordFeatures }
     private(set) var theme = Theme.named(nil)
     var dark: Bool { textDocumentProxy.keyboardAppearance == .dark || traitCollection.userInterfaceStyle == .dark }
 
@@ -110,7 +113,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     // MARK: taps
 
     func onTap(_ x: Double, _ y: Double, _ w: Double) -> Key? {
-        let g = Geometry.of(w, layer, globe: globe)
+        let g = Geometry.of(w, layer, globe: globe, dot: dot)
         let std = g.standardHit(x, y)
         var key = std
         if layer == .letters && std.kind != .fn {
@@ -127,6 +130,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         switch k.kind {
         case .letter:
             var s = String(k.ch!)
+            if cur.isEmpty { capByHand = shift > 0 && userShift }
             if shift > 0 { s = s.uppercased() }
             if shift == 1 { shift = 0 }
             justSpaced = false
@@ -167,6 +171,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
                 // one tap: next letter only; two quick taps: caps lock; tap again to turn off
                 let now = Date()
                 shift = now.timeIntervalSince(lastShiftTap) < 0.35 ? 2 : (shift == 0 ? 1 : 0)
+                userShift = shift > 0
                 lastShiftTap = now
             case "del": delete()
             case "123", "sym1": layer = .sym1
@@ -271,8 +276,25 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         guard let d = brain.dict, wordFeatures else { return [] }
         let lower = cur.lowercased()
         guard curTaps.count == lower.count, lower.allSatisfy({ $0 >= "a" && $0 <= "z" }), let w = curTaps.first?.w else { return [] }
-        let p = brain.model.params(Geometry.of(w)).forgiving(plain(w))
-        return Autocorrect.suggest(d, curTaps, p, k: k)
+        return Autocorrect.suggest(d, curTaps, params(w), k: k)
+    }
+
+    private func params(_ w: Double) -> Params { brain.model.params(Geometry.of(w)).forgiving(plain(w)) }
+
+    /// Autocorrect applies to the word being typed (it's on, this field allows it, and it isn't glued to "1" or "@").
+    private var fixing: Bool { brain.autocorrect && wordFeatures && !glued }
+
+    /// What the word being typed becomes when finished: autocorrect's fix, or the word as typed with any apostrophe
+    /// it needs ("im" → "I'm", "i" → "I"). Autocorrect.correction decides; the suggestion bar shows the same.
+    private func autoFixed(_ typed: String, _ prev: String?) -> String {
+        let w = typed.lowercased()
+        var fix: String?
+        if let d = brain.dict, let first = curTaps.first, curTaps.count == w.count {
+            fix = Autocorrect.correction(d, curTaps, params(first.w), typed: typed, byHand: capByHand)
+        }
+        if let f = fix { return shape(f, typed, prev) }
+        if Contractions.spell(w, prev: prev) != w { return shape(w, typed, prev) }
+        return typed
     }
 
     /// The word before the one being typed, lowercased; nil at the start of a sentence.
@@ -294,14 +316,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         let proxy = textDocumentProxy
         let typed = cur
         let prev = previousWord()
-        var shown = typed
-        if let c = chosen { shown = c }
-        else if correct && !glued && wordFeatures && brain.autocorrect {
-            // A single letter is left as typed ("d" isn't a mistyped "do"); only "i" becomes "I".
-            if typed.count == 1 { shown = shape(typed.lowercased(), typed, prev) }
-            else if let d = brain.dict, Autocorrect.isInflected(typed, d) { }   // "autocorrected": a real word, keep it
-            else if let best = suggestions(1).first { shown = shape(best, typed, prev) }
-        }
+        let shown = chosen ?? (correct && fixing ? autoFixed(typed, prev) : typed)
         let corrected = shown != typed && chosen == nil
         let asTyped = shape(typed.lowercased(), typed, prev)
         let revertTo = asTyped.lowercased() != shown.lowercased() && asTyped.lowercased() != typed.lowercased() ? asTyped : typed
@@ -366,6 +381,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
 
     private func autoCaps() {
         guard layer == .letters, shift != 2, cur.isEmpty else { return }
+        userShift = false
         let before = textDocumentProxy.documentContextBeforeInput ?? ""
         switch textDocumentProxy.autocapitalizationType ?? .sentences {
         case .none: shift = 0
@@ -390,10 +406,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             if let top = raw.first, let alt = Contractions.alternative(top, prev: prev) {
                 let a = shape(alt, typed, ""); if !all.contains(a) { all.insert(a, at: min(1, all.count)) }
             }
-            let list = Array(all.filter { $0 != typed }.prefix(2))
-            let inflected = brain.dict.map { Autocorrect.isInflected(typed, $0) } ?? false
-            let willFix = brain.autocorrect && !glued && typed.count > 1 && !inflected && !all.isEmpty && all[0] != typed
-            strip = [StripItem(text: "“\(typed)”")] + list.enumerated().map { StripItem(text: $1, main: $0 == 0 && willFix) }
+            // What space will turn it into (highlighted), so the bar never promises something else.
+            let fixed = fixing ? autoFixed(typed, prev) : typed
+            let fix: String? = fixed == typed ? nil : fixed
+            var list = Array(all.filter { $0 != typed }.prefix(2))
+            if let f = fix, !list.contains(f) { list = [f] + list.prefix(1) }
+            strip = [StripItem(text: "“\(typed)”")] + list.map { StripItem(text: $0, main: $0 == fix) }
         } else if let w = recent.last, w.canRevert {
             strip = [StripItem(text: "“\(w.typed)”")]
         } else {

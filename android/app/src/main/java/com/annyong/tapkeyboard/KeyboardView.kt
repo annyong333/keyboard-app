@@ -26,6 +26,8 @@ class KeyboardView(ctx: Context, private val host: Host) : View(ctx) {
     interface Host {
         val layer: Layer
         val shift: Int
+        /** Show a full-stop key (fields where double-space doesn't type one). */
+        val dot: Boolean
         val strip: List<StripItem>
         /** A finger landed at (x, y) dp on a keyboard [w] dp wide. Returns the key it was read as. */
         fun onTap(x: Float, y: Float, w: Float): Key?
@@ -77,7 +79,7 @@ class KeyboardView(ctx: Context, private val host: Host) : View(ctx) {
         paintArea(c, pal.bg, 0f, 0f, width.toFloat(), height.toFloat())
         paintArea(c, pal.stripBg, 0f, 0f, width.toFloat(), stripH * d)
         drawStrip(c)
-        val g = Geometry.of(widthDp, host.layer)
+        val g = Geometry.of(widthDp, host.layer, host.dot)
         val now = SystemClock.uptimeMillis()
         val top = stripH * d
         for (k in g.keys) {

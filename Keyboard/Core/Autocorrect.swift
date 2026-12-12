@@ -25,7 +25,8 @@ final class WordList {
                 byLen[s.utf8.count, default: []].append(Entry(word: s, codes: s.utf8.map { $0 &- 97 }, lp: lp))
             }
         }
-        for (w, lp) in Contractions.frequency where (freq[w] ?? -.infinity) < lp {   // apostrophe words: realistic counts
+        for (w, lp) in Contractions.frequency.merging(Slang.frequency, uniquingKeysWith: max)
+            where (freq[w] ?? -.infinity) < lp {   // apostrophe words and slang: realistic counts
             let n = w.utf8.count
             byLen[n, default: []].removeAll { $0.word == w }
             byLen[n, default: []].append(Entry(word: w, codes: w.utf8.map { $0 &- 97 }, lp: lp))
@@ -94,6 +95,46 @@ enum Autocorrect {
 
     /// Best few dictionary words for a run of taps, best first.
     static func suggest(_ dict: WordList, _ taps: [Tap], _ p: Params, k: Int = 3) -> [String] {
+        scored(dict, taps, p, k: k).map { $0.0 }
+    }
+
+    /// Score of the word exactly as typed: how well the taps fit its letters, plus how common it is.
+    static func literal(_ dict: WordList, _ taps: [Tap], _ p: Params, _ typed: String) -> Double {
+        let T = tapTable(taps, p), n = taps.count
+        let codes = typed.utf8.map { $0 &- 97 }
+        let D = UnsafeMutablePointer<Double>.allocate(capacity: (n + 1) * (codes.count + 1))
+        defer { D.deallocate() }
+        let fitted = T.withUnsafeBufferPointer { Tp in codes.withUnsafeBufferPointer { fit(Tp.baseAddress!, n, $0, D) } }
+        return fitted + (dict.withLock { dict.freq[typed] } ?? -16)
+    }
+
+    /// How much better (log-probability) another word must fit than a dictionary word you typed exactly before
+    /// autocorrect swaps it. Measured with the Android Harness test: cuts the real words wrongly swapped ("bold" →
+    /// "hold") by more than half and costs no typo fixes. Same value on Android.
+    static let dictMargin = 3.0
+
+    /// A last letter held for effect ("sooo", "yesss", "nooo"), or laughter ("hahaha", "hehe"). Left as typed.
+    static func isStretched(_ w: String) -> Bool {
+        w.range(of: "(.)\\1\\1$", options: .regularExpression) != nil ||
+            (w.count >= 4 && w.range(of: "^(?:ha|he|ah|lo)+[hl]?$", options: .regularExpression) != nil)
+    }
+
+    /// What autocorrect turns a finished word into (a lowercase dictionary word), or nil to leave it as typed.
+    /// The one place this is decided: the keyboard and its suggestion bar both ask here. `typed` is as shown
+    /// (with capitals); `byHand` means you pressed shift for its first letter yourself, so it's likely a name.
+    static func correction(_ dict: WordList, _ taps: [Tap], _ p: Params, typed: String, byHand: Bool) -> String? {
+        let w = typed.lowercased()
+        guard w.count >= 2, taps.count == w.count, w.allSatisfy({ $0 >= "a" && $0 <= "z" }) else { return nil }   // "d" isn't a mistyped "do"
+        if byHand, let f = typed.first, f.isUppercase { return nil }      // "Zoe", "OK": capitalised on purpose
+        if isStretched(w) || isInflected(w, dict) { return nil }
+        guard let best = scored(dict, taps, p, k: 1).first, best.0 != w else { return nil }
+        // A real word you typed exactly is kept unless another fits clearly better.
+        if dict.has(w) && best.1 - literal(dict, taps, p, w) < dictMargin { return nil }
+        return best.0
+    }
+
+    /// Best few dictionary words for a run of taps with their scores, best first.
+    static func scored(_ dict: WordList, _ taps: [Tap], _ p: Params, k: Int = 3) -> [(String, Double)] {
         guard !taps.isEmpty else { return [] }
         let T = tapTable(taps, p)
         let n = taps.count
@@ -120,7 +161,7 @@ enum Autocorrect {
                 }
             }
         }
-        return out.map { $0.0 }
+        return out
     }
 
 
@@ -169,12 +210,13 @@ enum Autocorrect {
     /// track of), so it's only part of a word: autocorrect leaves it alone, or "1st" would become "1sit".
     /// After an apostrophe that follows a letter ("I'" then "ll") it's the end of a contraction, so it counts too.
     static func continuesWord(_ before: String) -> Bool {
-        guard var c = before.last else { return false }
+        guard let c = before.last else { return false }
         if c == "'" || c == "’" {
             guard let p = before.dropLast().last else { return false }
-            c = p
+            return p.isLetter || p.isNumber
         }
-        return c.isLetter || c.isNumber
+        // Glued to a letter, number or the inside of an address or tag: "1st", "gmail.com", "@sam", "#tbt", "and/or".
+        return c.isLetter || c.isNumber || "@._/#\\".contains(c)
     }
 
     /// Endings that turn a word into another real word ("autocorrect" → "autocorrected").
@@ -184,18 +226,37 @@ enum Autocorrect {
     /// it's a real word, so autocorrect leaves it alone rather than cutting it back to the shorter word.
     static func isInflected(_ word: String, _ dict: WordList) -> Bool {
         let w = word.lowercased()
-        guard w.count >= 6, w.allSatisfy({ $0 >= "a" && $0 <= "z" }), !dict.has(w) else { return false }
+        guard w.count >= 5, w.allSatisfy({ $0 >= "a" && $0 <= "z" }), !dict.has(w) else { return false }
+        // Only spellings English actually uses, so typos like "pading", "mathes" or "tickking" still get fixed.
         for e in endings where w.hasSuffix(e) {
             let stem = String(w.dropLast(e.count))
-            if e == "d" && !stem.hasSuffix("e") { continue }                 // "used", but not "thed"
-            if dict.has(stem) { return true }
-            if ["ed", "ing", "er", "ers"].contains(e) {
-                if dict.has(stem + "e") { return true }                      // "making" → "make"
-                if let l = stem.last, stem.dropLast().last == l, dict.has(String(stem.dropLast())) { return true }   // "stopped" → "stop"
+            let cut = String(stem.dropLast())
+            let ok: Bool
+            switch e {
+            case "s": ok = !stem.hasSuffix("s") && dict.has(stem)                                            // "emojis"
+            case "es": ok = (stem.range(of: "(s|x|z|ch|sh|[^aeiou]o)$", options: .regularExpression) != nil && dict.has(stem))   // "matches"
+                || (stem.hasSuffix("i") && dict.has(cut + "y"))                                              // "tries"
+            case "d": ok = stem.hasSuffix("e") && dict.has(stem)                                             // "facetimed"
+            case "ly": ok = dict.has(stem)
+            default: ok = (dict.has(stem) && !doubles(stem))                                                 // "zoomed", not "pading"
+                || (e != "ed" && dict.has(stem + "e"))                                                       // "vibing"
+                || (stem.count >= 3 && stem.last == cut.last && doubles(cut) && dict.has(cut))               // "stopped"
+                || (e != "ing" && stem.hasSuffix("i") && dict.has(cut + "y"))                                // "tried"
             }
-            if (e == "ed" || e == "es" || e == "er"), stem.hasSuffix("i"), dict.has(stem.dropLast() + "y") { return true }   // "tried" → "try"
+            if ok { return true }
         }
         return false
+    }
+
+    /// One syllable ending consonant-vowel-consonant ("pad", "stop"): English doubles its last letter before -ed/-ing/-er.
+    private static func doubles(_ s: String) -> Bool {
+        let c = Array(s)
+        guard c.count >= 3 else { return false }
+        let vowels: Set<Character> = ["a", "e", "i", "o", "u"]
+        var runs = 0, inRun = false
+        for ch in c { let v = vowels.contains(ch); if v && !inRun { runs += 1 }; inRun = v }
+        let a = c[c.count - 3], b = c[c.count - 2], l = c[c.count - 1]
+        return runs == 1 && !vowels.contains(a) && vowels.contains(b) && !vowels.contains(l) && !"wxy".contains(l)
     }
 
     static func far(_ t: Tap, _ ch: Character) -> Bool {

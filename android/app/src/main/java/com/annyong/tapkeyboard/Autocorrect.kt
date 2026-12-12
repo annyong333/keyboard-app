@@ -24,7 +24,7 @@ class Dictionary(json: String) {
                 freq[word] = lp; byLen.getOrPut(word.length) { ArrayList() }.add(word)
             }
         }
-        for ((w, lp) in Contractions.FREQUENCY) if ((freq[w] ?: Double.NEGATIVE_INFINITY) < lp) {   // apostrophe words
+        for ((w, lp) in Contractions.FREQUENCY + Slang.FREQUENCY) if ((freq[w] ?: Double.NEGATIVE_INFINITY) < lp) {   // apostrophe words, slang
             if (!freq.containsKey(w)) byLen.getOrPut(w.length) { ArrayList() }.add(w)
             freq[w] = lp
         }
@@ -51,10 +51,39 @@ object Autocorrect {
      *  autocorrect leaves it alone, or "1st" would become "1sit". */
     fun continuesWord(before: CharSequence?): Boolean {
         if (before.isNullOrEmpty()) return false
-        var c = before.last()
+        val c = before.last()
         // After an apostrophe that follows a letter ("I'" then "ll") it's the end of a contraction, so it counts too.
-        if (c == '\'' || c == '’') c = before.getOrNull(before.length - 2) ?: return false
-        return c.isLetter() || c.isDigit()
+        if (c == '\'' || c == '’') return before.getOrNull(before.length - 2)?.isLetterOrDigit() == true
+        // Glued to a letter, number or the inside of an address or tag: "1st", "gmail.com", "@sam", "#tbt", "and/or".
+        return c.isLetterOrDigit() || c in "@._/#\\"
+    }
+
+    /** How much better (log-probability) another word must fit than a dictionary word you typed exactly before
+     *  autocorrect swaps it. Measured with Harness.kt: cuts the real words wrongly swapped ("bold" → "hold") by
+     *  more than half and costs no typo fixes. Same value on iPhone. */
+    const val DICT_MARGIN = 3.0
+
+    private val REPEAT = Regex("(.)\\1\\1$")
+    private val LAUGH = Regex("^(?:ha|he|ah|lo)+[hl]?$")
+
+    /** A last letter held for effect ("sooo", "yesss", "nooo"), or laughter ("hahaha", "hehe"). Left as typed. */
+    fun isStretched(w: String) = REPEAT.containsMatchIn(w) || (w.length >= 4 && LAUGH.matches(w))
+
+    /**
+     * What autocorrect turns a finished word into (a lowercase dictionary word), or null to leave it as typed.
+     * The one place this is decided: the keyboard and its suggestion bar both ask here. [typed] is as shown
+     * (with capitals); [byHand] means you pressed shift for its first letter yourself, so it's likely a name.
+     */
+    fun correction(dict: Dictionary, taps: List<Tap>, p: Params, typed: String, byHand: Boolean): String? {
+        val w = typed.lowercase()
+        if (w.length < 2 || taps.size != w.length || !w.all { it in 'a'..'z' }) return null   // "d" isn't a mistyped "do"
+        if (byHand && typed[0].isUpperCase()) return null      // "Zoe", "OK": capitalised on purpose
+        if (isStretched(w) || isInflected(w, dict)) return null
+        val best = scored(dict, taps, p, 1).firstOrNull() ?: return null
+        if (best.first == w) return null
+        // A real word you typed exactly is kept unless another fits clearly better.
+        if (dict.has(w) && best.second - literal(dict, taps, p, w) < DICT_MARGIN) return null
+        return best.first
     }
 
     /** Endings that turn a word into another real word ("autocorrect" → "autocorrected"). */
@@ -64,19 +93,35 @@ object Autocorrect {
      *  it's a real word, so autocorrect leaves it alone rather than cutting it back to the shorter word. */
     fun isInflected(word: String, dict: Dictionary): Boolean {
         val w = word.lowercase()
-        if (w.length < 6 || !w.all { it in 'a'..'z' } || dict.has(w)) return false
+        if (w.length < 5 || !w.all { it in 'a'..'z' } || dict.has(w)) return false
+        // Only spellings English actually uses, so typos like "pading", "mathes" or "tickking" still get fixed.
         for (e in ENDINGS) {
             if (!w.endsWith(e)) continue
             val stem = w.dropLast(e.length)
-            if (e == "d" && !stem.endsWith("e")) continue                      // "used", but not "thed"
-            if (dict.has(stem)) return true
-            if (e in setOf("ed", "ing", "er", "ers")) {
-                if (dict.has(stem + "e")) return true                          // "making" -> "make"
-                if (stem.length >= 2 && stem.last() == stem[stem.length - 2] && dict.has(stem.dropLast(1))) return true   // "stopped" -> "stop"
+            val ok = when (e) {
+                "s" -> !stem.endsWith("s") && dict.has(stem)                                       // "emojis"
+                "es" -> (ES_AFTER.containsMatchIn(stem) && dict.has(stem)) ||                         // "matches"
+                    (stem.endsWith("i") && dict.has(stem.dropLast(1) + "y"))                         // "tries"
+                "d" -> stem.endsWith("e") && dict.has(stem)                                         // "facetimed"
+                "ly" -> dict.has(stem)
+                else -> (dict.has(stem) && !doubles(stem)) ||                                       // "zoomed", not "pading"
+                    (e != "ed" && dict.has(stem + "e")) ||                                          // "vibing"
+                    (stem.length >= 3 && stem.last() == stem[stem.length - 2] && doubles(stem.dropLast(1)) && dict.has(stem.dropLast(1))) ||   // "stopped"
+                    (e != "ing" && stem.endsWith("i") && dict.has(stem.dropLast(1) + "y"))           // "tried"
             }
-            if ((e == "ed" || e == "es" || e == "er") && stem.endsWith("i") && dict.has(stem.dropLast(1) + "y")) return true   // "tried" -> "try"
+            if (ok) return true
         }
         return false
+    }
+
+    private val ES_AFTER = Regex("(s|x|z|ch|sh|[^aeiou]o)$")
+    private val VOWEL_RUN = Regex("[aeiou]+")
+
+    /** One syllable ending consonant-vowel-consonant ("pad", "stop"): English doubles its last letter before -ed/-ing/-er. */
+    private fun doubles(s: String): Boolean {
+        if (s.length < 3) return false
+        val a = s[s.length - 3]; val b = s[s.length - 2]; val c = s.last()
+        return VOWEL_RUN.findAll(s).count() == 1 && a !in "aeiou" && b in "aeiou" && c !in "aeiouwxy"
     }
 
     private val SKIP = ln(0.01); private val EXTRA = ln(0.01); private val SWAP = ln(0.01)
@@ -116,7 +161,16 @@ object Autocorrect {
 
     /** Best few dictionary words for a run of taps, best first. */
     @Synchronized
-    fun suggest(dict: Dictionary, taps: List<Tap>, p: Params, k: Int = 3): List<String> {
+    fun suggest(dict: Dictionary, taps: List<Tap>, p: Params, k: Int = 3): List<String> = scored(dict, taps, p, k).map { it.first }
+
+    /** Score of the word exactly as typed: how well the taps fit its letters, plus how common it is. */
+    @Synchronized
+    fun literal(dict: Dictionary, taps: List<Tap>, p: Params, typed: String): Double =
+        fitWord(tapTable(taps, p), typed) + (synchronized(dict) { dict.freq[typed] } ?: -16.0)
+
+    /** Best few dictionary words for a run of taps with their scores, best first. */
+    @Synchronized
+    fun scored(dict: Dictionary, taps: List<Tap>, p: Params, k: Int = 3): List<Pair<String, Double>> {
         if (taps.isEmpty()) return emptyList()
         val T = tapTable(taps, p)
         val n = taps.size
@@ -138,7 +192,7 @@ object Autocorrect {
                 }
             }
         }
-        return out.map { it.first }
+        return out
     }
 
     // ---------- lining up a finished word's taps with its letters (for learning) ----------

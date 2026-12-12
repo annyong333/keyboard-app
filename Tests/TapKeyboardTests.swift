@@ -96,6 +96,31 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertFalse(Autocorrect.isInflected("becuse", Self.dict))
     }
 
+    // The deep dive: one decision for "what does this word become" (measured by the Android Harness test).
+    func testCorrectionKeepsWhatYouMeant() {
+        func fix(_ s: String, byHand: Bool = false) -> String? {
+            Autocorrect.correction(Self.dict, taps(s.lowercased()), p, typed: s, byHand: byHand)
+        }
+        XCTAssertEqual(fix("becuse"), "because")
+        XCTAssertEqual(fix("thw"), "the")
+        for w in ["lol", "idk", "tbh", "venmo", "sooo", "hahaha", "zoomed", "bold", "tool", "d"] { XCTAssertNil(fix(w), w) }
+        XCTAssertNil(fix("Zoe", byHand: true))                  // a capital you pressed shift for: a name
+        XCTAssertTrue(Autocorrect.continuesWord("bill@gmail."))  // "com" in an address
+        XCTAssertTrue(Autocorrect.continuesWord("#"))
+        XCTAssertTrue(Autocorrect.isInflected("facetimed", Self.dict))
+        XCTAssertTrue(Autocorrect.isInflected("tiktoks", Self.dict))
+        XCTAssertFalse(Autocorrect.isInflected("pading", Self.dict))   // "padding" doubles the d, so this is a typo
+        XCTAssertFalse(Autocorrect.isInflected("mathes", Self.dict))
+    }
+
+    func testBottomRowHasCommaByReturnAndNoFullStop() {
+        let row = Dictionary(uniqueKeysWithValues: g.keys.filter { $0.row == 3 }.map { ($0.id, $0) })
+        XCTAssertNil(row["."])
+        XCTAssertTrue(row[","]!.x > row[" "]!.x && row[","]!.x < row["ret"]!.x)
+        XCTAssertTrue(Geometry.of(W, dot: true).keys.contains { $0.id == "." })
+        XCTAssertTrue(Geometry.of(W, globe: true).keys.contains { $0.id == "," })
+    }
+
     func testSuggestIsFastEnough() {
         let pp = p, t = taps("keyboarf")
         _ = Autocorrect.suggest(Self.dict, t, pp, k: 3)
