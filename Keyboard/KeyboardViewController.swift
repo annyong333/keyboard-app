@@ -36,6 +36,30 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     private(set) var strip: [StripItem] = []
     var globe: Bool { needsInputModeSwitchKey }
     var dot: Bool { !wordFeatures }
+    private(set) var emojiTab = 0
+    private var shownRecent: [String] = []   // "recently used" as it was when the tab opened (so it doesn't shuffle under your finger)
+
+    func geometry(_ w: Double) -> Geometry {
+        layer == .emoji ? Geometry.emoji(w, emojiTab == 0 ? shownRecent : Emoji.tabs[emojiTab - 1].list)
+            : Geometry.of(w, layer, globe: globe, dot: dot)
+    }
+
+    /// Emoji you've picked, most recent first, topped up with the usual favourites to fill the tab.
+    private var recentEmoji: [String] {
+        let saved = UserDefaults.standard.stringArray(forKey: "recentEmoji") ?? []
+        return Array((saved + Emoji.starter.filter { !saved.contains($0) }).prefix(Emoji.perPage))
+    }
+
+    private func noteEmoji(_ e: String) {
+        let saved = (UserDefaults.standard.stringArray(forKey: "recentEmoji") ?? []).filter { $0 != e }
+        UserDefaults.standard.set(Array(([e] + saved).prefix(Emoji.perPage)), forKey: "recentEmoji")
+    }
+
+    func onEmoji() {
+        if layer == .emoji { layer = .letters; autoCaps() }
+        else { layer = .emoji; emojiTab = 0; shownRecent = recentEmoji }
+        refresh()
+    }
     private(set) var theme = Theme.named(nil)
     var dark: Bool { textDocumentProxy.keyboardAppearance == .dark || traitCollection.userInterfaceStyle == .dark }
 
@@ -113,7 +137,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     // MARK: taps
 
     func onTap(_ x: Double, _ y: Double, _ w: Double) -> Key? {
-        let g = Geometry.of(w, layer, globe: globe, dot: dot)
+        let g = geometry(w)
         let std = g.standardHit(x, y)
         var key = std
         if layer == .letters && std.kind != .fn {
@@ -164,6 +188,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             } else { proxy.insertText(s) }
             justSpaced = false
             if s == "'" && layer != .letters { layer = .letters }
+            if layer == .emoji { noteEmoji(s) }
             autoCaps()
         case .fn:
             switch k.id {
@@ -182,7 +207,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
                 if !cur.isEmpty { finishWord(sep: "", correct: true) }
                 proxy.insertText("\n"); justSpaced = false
                 autoCaps()
-            default: break
+            default:
+                if k.id.hasPrefix("tab") {   // a tab of the emoji panel
+                    emojiTab = Int(k.id.dropFirst(3)) ?? 0
+                    if emojiTab == 0 { shownRecent = recentEmoji }
+                }
             }
         }
         refresh()

@@ -1,7 +1,7 @@
 import Foundation
 
 enum Kind { case letter, space, sym, fn }
-enum Layer: String { case letters, sym1, sym2 }
+enum Layer: String { case letters, sym1, sym2, emoji }
 
 /// One key. `ch` is set for the keys the learning model knows (a-z and space); `out` is the text a key types.
 /// `half` lets wide keys (space) measure sideways distance from their centre line rather than a single point.
@@ -57,7 +57,7 @@ final class Geometry {
             row("asdfghjkl", 1, side + px / 2)
             add("shift", nil, nil, .fn, side, 2, fnW, "⇧")
             row("zxcvbnm", 2, side + 1.5 * px)
-        case .sym1, .sym2:
+        case .sym1, .sym2, .emoji:
             row(layer == .sym1 ? "1234567890" : "[]{}#%^*+=", 0, side)
             row(layer == .sym1 ? "-/:;()$&@\"" : "_\\|~<>€£¥•", 1, side)
             if layer == .sym1 { add("sym2", nil, nil, .fn, side, 2, fnW, "#+=") }
@@ -87,8 +87,44 @@ final class Geometry {
         self.byCh = by
     }
 
+    /// The emoji panel: 4 rows of 8 emoji above a row of ABC, the tabs and delete. Built fresh each time (it changes
+    /// with the tab), and the keys' sizes don't depend on the learning model.
+    private init(W: Double, emojis: [String], tabs: [String]) {
+        self.W = W
+        self.layer = .emoji
+        let side = 3.0, gap = 6.0, keyH = 42.0, rowGap = 12.0, top = 8.0
+        let keyW = (W - 2 * side - 9 * gap) / 10
+        let px = keyW + gap, py = keyH + rowGap
+        self.keyW = keyW; self.px = px; self.py = py
+        self.height = top + 4 * keyH + 3 * rowGap + 8
+        var keys: [Key] = []
+        func add(_ id: String, _ out: String?, _ kind: Kind, _ x: Double, _ y: Double, _ w: Double, _ h: Double, _ row: Int, _ label: String) {
+            keys.append(Key(id: id, ch: nil, out: out, kind: kind, x: x, y: y, w: w, h: h, row: row, label: label, half: 0))
+        }
+        let cw = (W - 2 * side) / 8, chH = (3 * py - rowGap) / 4
+        for (i, e) in emojis.prefix(32).enumerated() {
+            add("e\(i)", e, .sym, side + Double(i % 8) * cw, top + Double(i / 8) * chH, cw, chH, i / 8, e)
+        }
+        let f2 = keyW * 1.3, y3 = top + 3 * py
+        add("abc", nil, .fn, side, y3, f2, keyH, 4, "ABC")
+        let tx = side + f2 + gap, tw = (W - 2 * side - 2 * f2 - 2 * gap) / Double(max(1, tabs.count))
+        for (i, t) in tabs.enumerated() { add("tab\(i)", nil, .fn, tx + Double(i) * tw, y3, tw, keyH, 4, t) }
+        add("del", nil, .fn, W - side - f2, y3, f2, keyH, 4, "⌫")
+        self.keys = keys
+        self.byCh = [:]
+    }
+
+    /// The emoji panel showing `emojis` (up to 32), with a tab for "recently used" and one per category.
+    static func emoji(_ W: Double, _ emojis: [String]) -> Geometry {
+        Geometry(W: W.rounded(), emojis: emojis, tabs: [Emoji.recentIcon] + Emoji.tabs.map { $0.icon })
+    }
+
     /// The plain keyboard: each key owns its rectangle plus half the gap around it.
     func standardHit(_ x: Double, _ y: Double) -> Key {
+        if layer == .emoji {   // rows of different heights here: the nearest key in both directions
+            func d(_ k: Key) -> Double { pow(max(0, abs(x - k.cx) - k.w / 2), 2) + pow(max(0, abs(y - k.cy) - k.h / 2), 2) }
+            return keys.min { d($0) < d($1) }!
+        }
         let r = min(3, max(0, Int(((y - top + rowGap / 2) / py).rounded(.down))))
         var best = keys[0], bd = Double.greatestFiniteMagnitude
         for k in keys where k.row == r {

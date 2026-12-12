@@ -19,6 +19,12 @@ protocol KeyboardHost: AnyObject {
     func onStrip(_ i: Int)
     /// The thumbprint button (top left): opens the Thumbprint app's Settings.
     func onLogo()
+    /// The emoji button (top right): opens or closes the emoji panel.
+    func onEmoji()
+    /// Which emoji tab is showing (0 = recently used).
+    var emojiTab: Int { get }
+    /// The keys as they are now (letters, symbols or the emoji panel) for a keyboard `w` points wide.
+    func geometry(_ w: Double) -> Geometry
 }
 
 
@@ -41,7 +47,7 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    private var geometry: Geometry { Geometry.of(Double(bounds.width), host?.layer ?? .letters, globe: host?.globe ?? false, dot: host?.dot ?? false) }
+    private var geometry: Geometry { host?.geometry(Double(bounds.width)) ?? Geometry.of(Double(bounds.width)) }
 
     /// Width of the thumbprint button at the left of the suggestion bar.
     static let logoW = 44.0
@@ -63,7 +69,12 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
 
         // suggestion bar: the thumbprint button, then up to three suggestions
         Thumbprint.draw(in: CGRect(x: Self.logoW / 2 - 11, y: Self.stripH / 2 - 11, width: 22, height: 22), color: UIColor(rgba: pal.mark))
-        let x0 = Self.logoW, slot = (bounds.width - x0) / 3
+        // The emoji button (top right), the same size as the thumbprint button.
+        let eFont = UIFont.systemFont(ofSize: 22), ePara = NSMutableParagraphStyle(); ePara.alignment = .center
+        ((host.layer == .emoji ? "⌨️" : "🙂") as NSString).draw(
+            in: CGRect(x: bounds.width - Self.logoW, y: (Self.stripH - eFont.lineHeight) / 2, width: Self.logoW, height: eFont.lineHeight),
+            withAttributes: [.font: eFont, .paragraphStyle: ePara, .foregroundColor: UIColor(rgba: pal.mark)])
+        let x0 = Self.logoW, slot = (bounds.width - 2 * x0) / 3
         let sub = UIColor(rgba: pal.stripText)
         for (i, item) in host.strip.prefix(3).enumerated() {
             let font = item.main ? UIFont.boldSystemFont(ofSize: 17) : UIFont.systemFont(ofSize: 17)
@@ -76,8 +87,21 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
         }
 
         let now = Date()
+        let emoji = host.layer == .emoji
         for k in geometry.keys {
             let r = CGRect(x: k.x, y: Self.stripH + k.y, width: k.w, height: k.h)
+            if emoji && (k.kind == .sym || k.id.hasPrefix("tab")) {
+                // Emoji and tabs sit on the background like Apple's panel; the open tab gets a key behind it.
+                let hit = (lit[k.id] ?? .distantPast) > now
+                if hit || k.id == "tab\(host.emojiTab)" {
+                    UIColor(rgba: hit ? pal.hit : pal.key).setFill(); UIBezierPath(roundedRect: r, cornerRadius: 5).fill()
+                }
+                let font = UIFont.systemFont(ofSize: k.kind == .sym ? 28 : 20)
+                let para = NSMutableParagraphStyle(); para.alignment = .center
+                (k.label as NSString).draw(in: CGRect(x: r.minX, y: r.midY - font.lineHeight / 2, width: r.width, height: font.lineHeight),
+                                           withAttributes: [.font: font, .paragraphStyle: para, .foregroundColor: UIColor(rgba: pal.keyText)])
+                continue
+            }
             let isRet = k.id == "ret"
             let isFn = k.kind == .fn && !isRet && !(k.id == "shift" && host.shift > 0)
             if !isFn && !isRet { UIColor(rgba: pal.shadow).setFill(); UIBezierPath(roundedRect: r.offsetBy(dx: 0, dy: 1), cornerRadius: 5).fill() }
@@ -102,7 +126,8 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
             let p = t.location(in: self)
             if Double(p.y) < Self.stripH {
                 if Double(p.x) < Self.logoW { host.onLogo(); continue }
-                let slot = (Double(bounds.width) - Self.logoW) / 3
+                if Double(p.x) > Double(bounds.width) - Self.logoW { host.onEmoji(); setNeedsDisplay(); continue }
+                let slot = (Double(bounds.width) - 2 * Self.logoW) / 3
                 host.onStrip(min(2, max(0, Int((Double(p.x) - Self.logoW) / slot))))
                 continue
             }

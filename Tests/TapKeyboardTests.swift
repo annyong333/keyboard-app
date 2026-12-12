@@ -121,6 +121,14 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertTrue(Geometry.of(W, globe: true).keys.contains { $0.id == "," })
     }
 
+    func testEmojiPanelLaysOutAndHits() {
+        let e = Geometry.emoji(W, Emoji.tabs[0].list)
+        XCTAssertEqual(e.keys.filter { $0.kind == .sym }.count, 32)
+        XCTAssertEqual(e.keys.filter { $0.id.hasPrefix("tab") }.count, Emoji.tabs.count + 1)
+        for k in e.keys { XCTAssertEqual(e.standardHit(k.cx, k.cy).id, k.id) }
+        for tab in Emoji.tabs { XCTAssertEqual(Set(tab.list).count, 32, tab.name) }
+    }
+
     func testSuggestIsFastEnough() {
         let pp = p, t = taps("keyboarf")
         _ = Autocorrect.suggest(Self.dict, t, pp, k: 3)
