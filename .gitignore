@@ -5,3 +5,4 @@ DerivedData/
 *.p8
 App/Info.plist
 Keyboard/Info.plist
+android/devicetest/out/
