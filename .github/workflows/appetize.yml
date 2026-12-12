@@ -1,0 +1,81 @@
+name: Appetize (try the app in a browser)
+
+# Builds the app for the iOS Simulator and uploads it to Appetize.io, which streams a simulated iPhone
+# in the browser. Every merge to main replaces the build behind the same link, so the link always
+# shows the latest version.
+#
+# Needs the repo secret APPETIZE_API_TOKEN. The first upload creates the app on Appetize; save the key
+# it prints as the repo variable APPETIZE_PUBLIC_KEY so later uploads update that same app (and link).
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['android/**', 'web/**', '.github/workflows/android.yml', '.github/workflows/testflight.yml']
+  workflow_dispatch:
+
+jobs:
+  upload:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      APPETIZE_API_TOKEN: ${{ secrets.APPETIZE_API_TOKEN }}
+      APPETIZE_PUBLIC_KEY: ${{ vars.APPETIZE_PUBLIC_KEY }}
+    steps:
+      - name: Skip without an Appetize key
+        if: env.APPETIZE_API_TOKEN == ''
+        run: echo "::notice::APPETIZE_API_TOKEN isn't set, so nothing is uploaded."
+
+      - uses: actions/checkout@v4
+        if: env.APPETIZE_API_TOKEN != ''
+
+      - name: Use the newest Xcode
+        if: env.APPETIZE_API_TOKEN != ''
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+
+      - name: Generate Xcode project
+        if: env.APPETIZE_API_TOKEN != ''
+        run: brew install xcodegen && xcodegen generate
+
+      # Signed "to run locally" (no Apple account needed) so the App Group entitlement is kept and the
+      # keyboard can share what it learns with the app, as on a phone. Built for both Mac chip types.
+      - name: Build for the simulator
+        if: env.APPETIZE_API_TOKEN != ''
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project KeyboardApp.xcodeproj \
+            -scheme KeyboardApp \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            -derivedDataPath build \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" | tail -20
+          APP="build/Build/Products/Debug-iphonesimulator/KeyboardApp.app"
+          test -d "$APP/PlugIns/TapKeyboard.appex"
+          (cd "$(dirname "$APP")" && zip -qry "$GITHUB_WORKSPACE/Thumbprint-simulator.zip" KeyboardApp.app)
+          ls -la Thumbprint-simulator.zip
+
+      - name: Upload to Appetize
+        if: env.APPETIZE_API_TOKEN != ''
+        run: |
+          URL="https://api.appetize.io/v1/apps"
+          [ -n "$APPETIZE_PUBLIC_KEY" ] && URL="$URL/$APPETIZE_PUBLIC_KEY"
+          curl --fail-with-body --http1.1 -sS "$URL" \
+            -H "X-API-KEY: $APPETIZE_API_TOKEN" \
+            -F "file=@Thumbprint-simulator.zip" -F "platform=ios" \
+            -F "note=main $(git rev-parse --short HEAD)" -o response.json
+          KEY=$(python3 -c "import json; print(json.load(open('response.json'))['publicKey'])")
+          echo "Uploaded. Open it at https://appetize.io/app/$KEY"
+          echo "::notice::Thumbprint is at https://appetize.io/app/$KEY"
+          if [ -z "$APPETIZE_PUBLIC_KEY" ]; then
+            echo "::warning::First upload: save $KEY as the repo variable APPETIZE_PUBLIC_KEY so the link stays the same."
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: env.APPETIZE_API_TOKEN != ''
+        with:
+          name: Thumbprint-simulator
+          path: Thumbprint-simulator.zip
+          retention-days: 14
