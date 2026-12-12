@@ -181,20 +181,53 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
 
     func onDeleteRepeat() { delete(); refresh() }
 
-    /// Open the Thumbprint app on its Settings tab. Keyboards have no official way to open an app, so this asks the
-    /// app object at the end of the responder chain to open the link, the way other keyboards do.
+    /// Open the Thumbprint app on its Settings tab. Keyboards have no official way to open an app, so try, in order:
+    /// 1. the window scene the keyboard is shown in (what still works on iOS 18 and 26, with Full Access on);
+    /// 2. the extension context's open (works for some extension types);
+    /// 3. the app object at the end of the responder chain (worked before iOS 18).
+    /// If none works, say how to get there instead.
     func onLogo() {
         guard let url = URL(string: "thumbprint://settings") else { return }
+        typealias Done = @convention(block) (Bool) -> Void
         let sel = NSSelectorFromString("openURL:options:completionHandler:")
-        var r: UIResponder? = self
-        while let cur = r {
-            if cur.responds(to: sel), let m = class_getInstanceMethod(type(of: cur), sel) {
-                typealias Open = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, AnyObject?) -> Void
-                unsafeBitCast(method_getImplementation(m), to: Open.self)(cur, sel, url as NSURL, NSDictionary(), nil)
-                return
+
+        func viaResponders() -> Bool {
+            var r: UIResponder? = self
+            while let cur = r {
+                if cur is UIApplication || String(describing: type(of: cur)).contains("Application"),
+                   cur.responds(to: sel), let m = class_getInstanceMethod(type(of: cur), sel) {
+                    typealias Open = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, Done?) -> Void
+                    unsafeBitCast(method_getImplementation(m), to: Open.self)(cur, sel, url as NSURL, NSDictionary(), nil)
+                    return true
+                }
+                r = cur.next
             }
-            r = cur.next
+            return false
         }
+        func fallback() {
+            extensionContext?.open(url) { [weak self] ok in
+                DispatchQueue.main.async {
+                    guard let self, !ok else { return }
+                    if !viaResponders() { self.showHint() }
+                }
+            }
+        }
+        // UIScene.open is marked unavailable to extensions at compile time, so call it through its selector.
+        if let scene = view.window?.windowScene, scene.responds(to: sel), let m = class_getInstanceMethod(type(of: scene), sel) {
+            typealias Open = @convention(c) (AnyObject, Selector, NSURL, AnyObject?, Done?) -> Void
+            let done: Done = { ok in if !ok { DispatchQueue.main.async { fallback() } } }
+            unsafeBitCast(method_getImplementation(m), to: Open.self)(scene, sel, url as NSURL, nil, done)
+        } else {
+            fallback()
+        }
+    }
+
+    /// Shown in the suggestion bar for a few seconds when the app couldn't be opened.
+    private var hint: String?
+    private func showHint() {
+        hint = hasFullAccess ? "Open the Thumbprint app for settings" : "Turn on Full Access to open settings"
+        refresh()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.hint = nil; self?.refresh() }
     }
 
     private func delete() {
@@ -337,7 +370,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     }
 
     private func refresh() {
-        if !cur.isEmpty {
+        if let h = hint, cur.isEmpty {
+            strip = [StripItem(text: h, main: true, wide: true)]
+        } else if !cur.isEmpty {
             let typed = cur, prev = previousWord()
             let raw = suggestions(3)
             var all = raw.map { shape($0, typed, prev) }
