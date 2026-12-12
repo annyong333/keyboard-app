@@ -435,9 +435,6 @@ private fun SettingsScreen(version: Int, changed: () -> Unit) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Title("Thumbprint")
-        section {
-            Text("A keyboard that learns where you actually tap. Every word you finish teaches it a little more about where your fingers land, so it reads your taps better the more you use it.")
-        }
         section("Turn on Thumbprint", footer = "Android warns that a keyboard can see what you type. That's standard for every keyboard; this one keeps it on the phone.") {
             when (state) {
                 KeyboardState.IN_USE -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -462,6 +459,9 @@ private fun SettingsScreen(version: Int, changed: () -> Unit) {
                 }
             }
             AndroidView({ tryBox }, Modifier.fillMaxWidth())
+        }
+        section {
+            Text("A keyboard that learns where you actually tap. Every word you finish teaches it a little more about where your fingers land, so it reads your taps better the more you use it.")
         }
         section("Keyboard theme", footer = "Shows the next time the keyboard opens. Tap the thumbprint at the top left of the keyboard to come back here.") {
             for (t in Theme.ALL) ThemeRow(t, selected = theme == t.id, brand = brand) {
