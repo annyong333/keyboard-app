@@ -30,6 +30,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     private val curTaps = ArrayList<Tap>()
     private val recent = ArrayList<Word>()
     private var justSpaced = false             // last thing typed was the space after a word
+    private var lastSpace = 0L
     private var lastShiftTap = 0L
     private var wordFeatures = true            // false in password, email and web-address fields
     private var rawField = false               // a field that doesn't support in-progress words (e.g. a terminal)
@@ -120,8 +121,20 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 ic.setComposingText(cur, 1)
             }
             Kind.SPACE -> {
-                if (cur.isNotEmpty()) finishWord(" ", correct = true)
-                else { ic.commitText(" ", 1); justSpaced = false }
+                // Two quick taps of space after a word: "word " becomes "word. ", like other phone keyboards.
+                val now = android.os.SystemClock.uptimeMillis()
+                val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
+                val c = before.getOrNull(0)
+                if (cur.isEmpty() && justSpaced && wordFeatures && now - lastSpace < 450 && before.length == 2 && before[1] == ' ' &&
+                    c != null && (c.isLetterOrDigit() || c == '\'' || c == '"' || c == ')')) {
+                    ic.deleteSurroundingText(1, 0); ic.commitText(". ", 1)
+                    recent.lastOrNull()?.canRevert = false
+                    justSpaced = false; lastSpace = 0L
+                } else {
+                    lastSpace = now
+                    if (cur.isNotEmpty()) finishWord(" ", correct = true)
+                    else { ic.commitText(" ", 1); justSpaced = false }
+                }
                 autoCaps()
             }
             Kind.SYM -> {

@@ -23,6 +23,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     private var curTaps: [Tap] = []
     private var recent: [Word] = []
     private var justSpaced = false
+    private var lastSpace = Date.distantPast
     private var lastShiftTap = Date.distantPast
     private let plainModel = TapModel()
     private var plainCache: [Double: Params] = [:]
@@ -130,6 +131,18 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             proxy.insertText(s)
             cur += s; curTaps.append(tap)
         case .space:
+            // Two quick taps of space after a word: "word " becomes "word. ", like Apple's keyboard.
+            let now = Date()
+            let before = proxy.documentContextBeforeInput ?? ""
+            if cur.isEmpty && justSpaced && wordFeatures && now.timeIntervalSince(lastSpace) < 0.45 && before.hasSuffix(" "),
+               let c = before.dropLast().last, c.isLetter || c.isNumber || c == "'" || c == "\"" || c == ")" {
+                proxy.deleteBackward(); proxy.insertText(". ")
+                recent.last?.canRevert = false
+                justSpaced = false; lastSpace = .distantPast
+                autoCaps()
+                break
+            }
+            lastSpace = now
             if !cur.isEmpty { finishWord(sep: " ", correct: true) } else { proxy.insertText(" "); justSpaced = false }
             autoCaps()
         case .sym:
