@@ -1,7 +1,7 @@
 import UIKit
 
 /// One slot in the suggestion strip above the keys.
-struct StripItem { let text: String; var main = false }
+struct StripItem { let text: String; var main = false; var wide = false }   // wide: a message across the whole bar
 
 protocol KeyboardHost: AnyObject {
     var layer: Layer { get }
@@ -67,7 +67,8 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
             let font = item.main ? UIFont.boldSystemFont(ofSize: 17) : UIFont.systemFont(ofSize: 17)
             let para = NSMutableParagraphStyle(); para.alignment = .center; para.lineBreakMode = .byTruncatingTail
             let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: item.main ? UIColor(rgba: pal.stripMain) : sub, .paragraphStyle: para]
-            let r = CGRect(x: x0 + slot * CGFloat(i) + 4, y: (Self.stripH - font.lineHeight) / 2, width: slot - 8, height: font.lineHeight)
+            let w = item.wide ? bounds.width - x0 : slot
+            let r = CGRect(x: x0 + slot * CGFloat(i) + 4, y: (Self.stripH - font.lineHeight) / 2, width: w - 8, height: font.lineHeight)
             (item.text as NSString).draw(in: r, withAttributes: attrs)
             if i > 0 { sub.withAlphaComponent(0.4).setFill(); UIRectFill(CGRect(x: x0 + slot * CGFloat(i), y: 12, width: 0.5, height: Self.stripH - 24)) }
         }
