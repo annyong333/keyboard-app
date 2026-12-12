@@ -50,8 +50,33 @@ object Autocorrect {
     /** The word being started is glued to the text before it ("1" then "st"), so it's only part of a word:
      *  autocorrect leaves it alone, or "1st" would become "1sit". */
     fun continuesWord(before: CharSequence?): Boolean {
-        val c = before?.lastOrNull() ?: return false
+        if (before.isNullOrEmpty()) return false
+        var c = before.last()
+        // After an apostrophe that follows a letter ("I'" then "ll") it's the end of a contraction, so it counts too.
+        if (c == '\'' || c == '’') c = before.getOrNull(before.length - 2) ?: return false
         return c.isLetter() || c.isDigit()
+    }
+
+    /** Endings that turn a word into another real word ("autocorrect" → "autocorrected"). */
+    private val ENDINGS = listOf("s", "es", "d", "ed", "ing", "er", "ers", "ly")
+
+    /** A word the dictionary doesn't have, but that is one it does have (or one you've kept) plus a common ending:
+     *  it's a real word, so autocorrect leaves it alone rather than cutting it back to the shorter word. */
+    fun isInflected(word: String, dict: Dictionary): Boolean {
+        val w = word.lowercase()
+        if (w.length < 6 || !w.all { it in 'a'..'z' } || dict.has(w)) return false
+        for (e in ENDINGS) {
+            if (!w.endsWith(e)) continue
+            val stem = w.dropLast(e.length)
+            if (e == "d" && !stem.endsWith("e")) continue                      // "used", but not "thed"
+            if (dict.has(stem)) return true
+            if (e in setOf("ed", "ing", "er", "ers")) {
+                if (dict.has(stem + "e")) return true                          // "making" -> "make"
+                if (stem.length >= 2 && stem.last() == stem[stem.length - 2] && dict.has(stem.dropLast(1))) return true   // "stopped" -> "stop"
+            }
+            if ((e == "ed" || e == "es" || e == "er") && stem.endsWith("i") && dict.has(stem.dropLast(1) + "y")) return true   // "tried" -> "try"
+        }
+        return false
     }
 
     private val SKIP = ln(0.01); private val EXTRA = ln(0.01); private val SWAP = ln(0.01)

@@ -74,6 +74,28 @@ final class TapKeyboardTests: XCTestCase {
     }
 
     /// Suggestions run on every keystroke, so they must be quick (this test target is built optimised, like the app).
+    // Bill: "K ill be in and out" stayed "ill"; typing "I'll" gave "I'all"; "autocorrected" became "autocorrect".
+    func testIllAndIdAreUsuallyContractions() {
+        XCTAssertEqual(Contractions.spell("ill", prev: "k"), "I'll")
+        XCTAssertEqual(Contractions.spell("ill", prev: nil), "I'll")
+        XCTAssertEqual(Contractions.spell("ill", prev: "feeling"), "ill")
+        XCTAssertEqual(Contractions.alternative("ill", prev: "feeling"), "I'll")
+        XCTAssertEqual(Contractions.spell("id", prev: "your"), "id")
+        XCTAssertEqual(Contractions.spell("id", prev: "so"), "I'd")
+    }
+    func testEndOfAContractionIsLeftAlone() {
+        XCTAssertTrue(Autocorrect.continuesWord("I'"))
+        XCTAssertTrue(Autocorrect.continuesWord("I’"))
+        XCTAssertFalse(Autocorrect.continuesWord("'"))
+        XCTAssertFalse(Autocorrect.continuesWord("she said '"))
+    }
+    func testWordWithACommonEndingIsKept() {
+        XCTAssertTrue(Autocorrect.isInflected("zoomed", Self.dict))
+        XCTAssertTrue(Autocorrect.isInflected("vibing", Self.dict))
+        XCTAssertFalse(Autocorrect.isInflected("corrected", Self.dict))   // in the dictionary already
+        XCTAssertFalse(Autocorrect.isInflected("becuse", Self.dict))
+    }
+
     func testSuggestIsFastEnough() {
         let pp = p, t = taps("keyboarf")
         _ = Autocorrect.suggest(Self.dict, t, pp, k: 3)

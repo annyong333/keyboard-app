@@ -61,6 +61,30 @@ class AutocorrectTest {
         assertFalse(Autocorrect.continuesWord(null))
     }
 
+    // Bill: "K ill be in and out" stayed "ill"; typing "I'll" gave "I'all"; "autocorrected" became "autocorrect".
+    @Test fun illAndIdAreUsuallyContractions() {
+        assertEquals("I'll", Contractions.spell("ill", "k"))
+        assertEquals("I'll", Contractions.spell("ill", null))
+        assertEquals("ill", Contractions.spell("ill", "feeling"))
+        assertEquals("I'll", Contractions.alternative("ill", "feeling"))
+        assertEquals("id", Contractions.spell("id", "your"))
+        assertEquals("I'd", Contractions.spell("id", "so"))
+    }
+
+    @Test fun endOfAContractionIsLeftAlone() {
+        assertTrue(Autocorrect.continuesWord("I'"))
+        assertTrue(Autocorrect.continuesWord("I’"))
+        assertFalse(Autocorrect.continuesWord("'"))
+        assertFalse(Autocorrect.continuesWord("she said '"))
+    }
+
+    @Test fun wordWithACommonEndingIsKept() {
+        assertTrue(Autocorrect.isInflected("zoomed", dict))
+        assertTrue(Autocorrect.isInflected("vibing", dict))
+        assertFalse(Autocorrect.isInflected("corrected", dict))   // in the dictionary already
+        assertFalse(Autocorrect.isInflected("becuse", dict))
+    }
+
     @Test fun practiceScoresLettersNotWords() {
         val s = Practice.score("think it", "thinl it")
         assertEquals(7, s.total); assertEquals(1, s.mistakes); assertEquals(listOf('k'), s.missed)

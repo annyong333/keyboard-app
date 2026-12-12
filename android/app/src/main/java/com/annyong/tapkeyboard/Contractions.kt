@@ -22,10 +22,19 @@ object Contractions {
     /** Real words that are usually a contraction at the start of a sentence or after these words. */
     val CONTEXTUAL: Map<String, Pair<String, Set<String>>> = mapOf(
         "its" to ("it's" to setOf("and", "but", "so", "think", "know", "because", "cause", "cuz", "guess", "hope", "sure", "maybe",
-            "if", "when", "now", "yes", "yeah", "oh", "ok", "okay", "said", "thought", "since", "hey", "lol")),
-        "lets" to ("let's" to setOf("so", "ok", "okay", "then", "now", "and", "but", "yes", "yeah", "oh", "come", "well")),
-        "ill" to ("I'll" to setOf("and", "but", "so", "then", "maybe", "think", "guess", "yes", "yeah", "ok", "okay", "sure", "oh", "probably")),
-        "id" to ("I'd" to setOf("and", "but", "so", "think", "guess", "yes", "yeah", "ok", "okay", "oh", "say", "honestly")),
+            "if", "when", "now", "yes", "yeah", "oh", "ok", "okay", "said", "thought", "since", "hey", "lol", "k")),
+        "lets" to ("let's" to setOf("so", "ok", "okay", "k", "then", "now", "and", "but", "yes", "yeah", "oh", "come", "well")),
+    )
+
+    /** Real words that are rare in messages, so they're the contraction unless the word before says otherwise
+     *  ("K ill be there" is "I'll", "feeling ill" isn't; "I'd", but "your id"). */
+    val MOSTLY: Map<String, Pair<String, Set<String>>> = mapOf(
+        "ill" to ("I'll" to setOf("feel", "feels", "feeling", "felt", "fell", "fall", "falls", "is", "was", "be", "been", "being", "am",
+            "are", "were", "very", "really", "quite", "too", "get", "gets", "got", "getting", "look", "looks",
+            "looked", "seem", "seems", "seemed", "sound", "sounds", "an", "mentally", "terminally", "critically",
+            "seriously", "gravely", "chronically", "become", "became", "of", "speak", "spoke")),
+        "id" to ("I'd" to setOf("your", "my", "his", "her", "their", "our", "the", "an", "a", "photo", "user", "student", "apple",
+            "caller", "valid", "new", "with", "no", "show", "check", "need", "lost", "same", "and", "or")),
     )
 
     /** How common each is (same scale as the dictionary: a log share of all words). Used when higher than the dictionary's. */
@@ -43,13 +52,15 @@ object Contractions {
         ALWAYS[w]?.let { return it }
         val c = CONTEXTUAL[w]
         if (c != null && (prev == null || prev in c.second)) return c.first
+        val m = MOSTLY[w]
+        if (m != null) return if (prev != null && prev in m.second) w else m.first
         return w
     }
 
     /** The other spelling of a word that can go either way ("its" ↔ "it's"), to offer in the suggestion bar. */
     fun alternative(w: String, prev: String?): String? {
-        val c = CONTEXTUAL[w] ?: return null
-        return if (spell(w, prev) == w) c.first else w
+        val form = (CONTEXTUAL[w] ?: MOSTLY[w])?.first ?: return null
+        return if (spell(w, prev) == w) form else w
     }
 
     /** The word before the cursor, lowercased, or null at the start of a sentence. [before] is the text before the word. */
