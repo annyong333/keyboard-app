@@ -37,9 +37,9 @@ def layout(W):
     for i, c in enumerate("asdfghjkl"): add(c, side + px/2 + i*px, 1, keyW)
     for i, c in enumerate("zxcvbnm"): add(c, side + 1.5*px + i*px, 2, keyW)
     fnW = keyW*1.33; add("<", W - side - fnW, 2, fnW)
-    f2, retW = keyW*1.3, keyW*1.9
-    spX = side + f2 + gap + keyW + gap; retX = W - side - retW; dotX = retX - gap - keyW
-    add(" ", spX, 3, dotX - gap - spX); add(".", dotX, 3, keyW)
+    f2, retW, commaW = keyW*1.3, keyW*1.9, keyW*1.3
+    spX = side + f2 + gap; retX = W - side - retW; commaX = retX - gap - commaW
+    add(" ", spX, 3, commaX - gap - spX); add(",", commaX, 3, commaW)
     return keys
 
 failures = []
@@ -101,9 +101,9 @@ clear()
 for c in "thw ": tap(c)
 check("neighbour-key slip", text(), "The ")
 clear()
-# 4. A correctly typed word is left alone, and the full stop tucks in after the word.
-for c in "hello friend .": tap(c)
-check("correct words left alone, full stop tidied", text(), "Hello friend. ")
+# 4. A correctly typed word is left alone, and the comma (now by the return key) tucks in after the word.
+for c in "hello friend ,": tap(c)
+check("correct words left alone, comma tidied", text(), "Hello friend, ")
 shot("3-hello-friend")
 # 5. Contractions get their apostrophe.
 clear()

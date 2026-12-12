@@ -7,6 +7,8 @@ protocol KeyboardHost: AnyObject {
     var layer: Layer { get }
     var shift: Int { get }
     var globe: Bool { get }
+    /// Show a full-stop key (fields where double-space doesn't type one).
+    var dot: Bool { get }
     var strip: [StripItem] { get }
     var dark: Bool { get }
     /// The look picked in the app's Settings.
@@ -39,7 +41,7 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    private var geometry: Geometry { Geometry.of(Double(bounds.width), host?.layer ?? .letters, globe: host?.globe ?? false) }
+    private var geometry: Geometry { Geometry.of(Double(bounds.width), host?.layer ?? .letters, globe: host?.globe ?? false, dot: host?.dot ?? false) }
 
     /// Width of the thumbprint button at the left of the suggestion bar.
     static let logoW = 44.0

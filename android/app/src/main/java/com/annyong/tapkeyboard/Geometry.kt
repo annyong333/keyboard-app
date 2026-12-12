@@ -20,8 +20,9 @@ class Key(
     val cy = y + h / 2
 }
 
-/** Key positions in dp for a keyboard [W] dp wide. Same proportions as the web lab, so learned offsets carry the same meaning. */
-class Geometry private constructor(val W: Float, val layer: Layer) {
+/** Key positions in dp for a keyboard [W] dp wide. Same proportions as the web lab, so learned offsets carry the same meaning.
+ *  [dot] adds a full-stop key, for fields where double-space doesn't type one (email, web addresses, passwords, numbers). */
+class Geometry private constructor(val W: Float, val layer: Layer, val dot: Boolean) {
     val side = 3f; val gap = 6f; val keyH = 42f; val rowGap = 12f; val top = 8f
     val keyW = (W - 2 * side - 9 * gap) / 10
     val px = keyW + gap
@@ -62,16 +63,19 @@ class Geometry private constructor(val W: Float, val layer: Layer) {
             }
         }
         add("del", null, null, Kind.FN, W - side - fnW, 2, fnW, "⌫")
-        // bottom row: layer switch, comma, space, full stop, return
+        // Bottom row: layer switch, space, comma, return. The comma sits by return, well away from the layer switch
+        // (Bill kept hitting 123 when reaching for it); double-space types a full stop, so there's no full-stop key
+        // except in fields where double-space doesn't (see [dot]). Same as the iPhone layout.
         val f2 = keyW * 1.3f
         val retW = keyW * 1.9f
+        val commaW = keyW * 1.3f
         add(if (layer == Layer.LETTERS) "123" else "abc", null, null, Kind.FN, side, 3, f2, if (layer == Layer.LETTERS) "123" else "ABC")
-        add(",", null, ",", Kind.SYM, side + f2 + gap, 3, keyW, ",")
-        val spX = side + f2 + gap + keyW + gap
+        val spX = side + f2 + gap
         val retX = W - side - retW
-        val dotX = retX - gap - keyW
-        add(" ", ' ', " ", Kind.SPACE, spX, 3, dotX - gap - spX, "space")
-        add(".", null, ".", Kind.SYM, dotX, 3, keyW, ".")
+        var x = retX - gap - commaW
+        add(",", null, ",", Kind.SYM, x, 3, commaW, ",")
+        if (dot) { x -= gap + keyW; add(".", null, ".", Kind.SYM, x, 3, keyW, ".") }
+        add(" ", ' ', " ", Kind.SPACE, spX, 3, x - gap - spX, "space")
         add("ret", null, null, Kind.FN, retX, 3, retW, "return")
         for (k in keys) if (k.ch != null) byCh[k.ch] = k
     }
@@ -91,9 +95,9 @@ class Geometry private constructor(val W: Float, val layer: Layer) {
     companion object {
         private val cache = HashMap<String, Geometry>()
         @Synchronized
-        fun of(W: Float, layer: Layer = Layer.LETTERS): Geometry {
+        fun of(W: Float, layer: Layer = Layer.LETTERS, dot: Boolean = false): Geometry {
             val w = Math.round(W).toFloat()
-            return cache.getOrPut("$w/$layer") { Geometry(w, layer) }
+            return cache.getOrPut("$w/$layer/$dot") { Geometry(w, layer, dot) }
         }
 
         /** Offset of a tap from a key's centre (wide keys measure x from their centre line). */

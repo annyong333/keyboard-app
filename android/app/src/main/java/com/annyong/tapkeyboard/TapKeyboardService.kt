@@ -38,6 +38,9 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
 
     override var layer = Layer.LETTERS
     override var shift = 0                     // 0 off, 1 next letter only, 2 caps lock
+    private var userShift = false              // shift is on because you pressed it (not because a sentence starts)
+    private var capByHand = false              // the word being typed started with a capital you pressed shift for
+    override val dot get() = !wordFeatures
     override var strip: List<StripItem> = emptyList()
 
     override fun onCreate() { super.onCreate(); Brain.start(this) }
@@ -96,7 +99,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     // ---------- taps ----------
 
     override fun onTap(x: Float, y: Float, w: Float): Key? {
-        val g = Geometry.of(w, layer)
+        val g = Geometry.of(w, layer, dot)
         val std = g.standardHit(x, y)
         var key = std
         if (layer == Layer.LETTERS && std.kind != Kind.FN) {
@@ -113,6 +116,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         when (k.kind) {
             Kind.LETTER -> {
                 var c = k.ch!!
+                if (cur.isEmpty()) capByHand = shift > 0 && userShift
                 if (shift > 0) c = c.uppercaseChar()
                 if (shift == 1) shift = 0
                 justSpaced = false
@@ -160,6 +164,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                     // one tap: next letter only; two quick taps: caps lock; tap again to turn off
                     val now = SystemClock.uptimeMillis()
                     shift = when { now - lastShiftTap < 350 -> 2; shift == 0 -> 1; else -> 0 }
+                    userShift = shift > 0
                     lastShiftTap = now
                 }
                 "del" -> delete()
@@ -225,10 +230,27 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         val d = Brain.dict ?: return emptyList()
         val lower = cur.toString().lowercase()
         if (!wordFeatures || curTaps.size != lower.length || !lower.all { it in 'a'..'z' }) return emptyList()
-        val w = curTaps[0].w
-        val p = Brain.model.params(Geometry.of(w)).forgiving(plain(w))
-        return Autocorrect.suggest(d, curTaps, p, k)
+        return Autocorrect.suggest(d, curTaps, params(curTaps[0].w), k)
     }
+
+    /** Autocorrect applies to the word being typed (it's on, this field allows it, and the word isn't glued to "1" or "@"). */
+    private fun fixing() = Brain.autocorrect && wordFeatures && !glued
+
+    /** What the word being typed becomes when finished: autocorrect's fix, or the word as typed with any apostrophe
+     *  it needs ("im" → "I'm", "i" → "I"). Autocorrect.correction decides; the suggestion bar shows the same. */
+    private fun autoFixed(typed: String, prev: String?): String {
+        val w = typed.lowercase()
+        val d = Brain.dict
+        val fix = if (d != null && curTaps.size == w.length && curTaps.isNotEmpty())
+            Autocorrect.correction(d, curTaps, params(curTaps[0].w), typed, capByHand) else null
+        return when {
+            fix != null -> shape(fix, typed, prev)
+            Contractions.spell(w, prev) != w -> shape(w, typed, prev)
+            else -> typed
+        }
+    }
+
+    private fun params(w: Float) = Brain.model.params(Geometry.of(w)).forgiving(plain(w))
 
     private val plainModel = TapModel()
     private val plainCache = HashMap<Float, Params>()
@@ -253,17 +275,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         val ic = currentInputConnection ?: return
         val typed = cur.toString()
         val prev = previousWord()
-        var shown = typed
-        if (chosen != null) shown = chosen
-        else if (correct && !glued && wordFeatures && Brain.autocorrect) {
-            // A single letter is left as typed ("d" isn't a mistyped "do"); only "i" becomes "I".
-            val best = when {
-                typed.length == 1 -> typed.lowercase()
-                Brain.dict?.let { Autocorrect.isInflected(typed, it) } == true -> null   // "autocorrected": a real word, keep it
-                else -> suggestions(1).firstOrNull()
-            }
-            if (best != null) shown = shape(best, typed, prev)
-        }
+        val shown = chosen ?: if (correct && fixing()) autoFixed(typed, prev) else typed
         val corrected = shown != typed && chosen == null
         val asTyped = shape(typed.lowercase(), typed, prev)
         val revertTo = if (!asTyped.equals(shown, true) && !asTyped.equals(typed, true)) asTyped else typed
@@ -340,6 +352,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         val ic = currentInputConnection ?: return
         val ei = currentInputEditorInfo ?: return
         shift = if (ic.getCursorCapsMode(ei.inputType) != 0) 1 else 0
+        userShift = false
     }
 
     private fun refresh() {
@@ -352,10 +365,11 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 // word means "mid-sentence, no hint", so the alternative is spelled exactly as given.)
                 val alt = raw.firstOrNull()?.let { Contractions.alternative(it, prev) }
                 if (alt != null) { val a = shape(alt, typed, ""); if (a !in all) all.add(minOf(1, all.size), a) }
-                val list = all.filter { it != typed }.take(2)
-                val inflected = Brain.dict?.let { Autocorrect.isInflected(typed, it) } == true
-                val willFix = Brain.autocorrect && !glued && typed.length > 1 && !inflected && all.isNotEmpty() && all[0] != typed
-                listOf(StripItem("“$typed”")) + list.mapIndexed { i, s -> StripItem(s, main = i == 0 && willFix) }
+                // What space will turn it into (highlighted), so the bar never promises something else.
+                val fix = if (fixing()) autoFixed(typed, prev).takeIf { it != typed } else null
+                var list = all.filter { it != typed }.take(2)
+                if (fix != null && fix !in list) list = listOf(fix) + list.take(1)
+                listOf(StripItem("“$typed”")) + list.map { StripItem(it, main = it == fix) }
             }
             recent.lastOrNull()?.canRevert == true -> listOf(StripItem("“${recent.last().typed}”"))
             else -> emptyList()

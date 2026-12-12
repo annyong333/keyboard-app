@@ -85,6 +85,29 @@ class AutocorrectTest {
         assertFalse(Autocorrect.isInflected("becuse", dict))
     }
 
+    // The deep dive: one decision for "what does this word become" (see Harness.kt for the measurements).
+    @Test fun correctionKeepsWhatYouMeant() {
+        fun fix(s: String, byHand: Boolean = false) = Autocorrect.correction(dict, taps(s.lowercase()), p, s, byHand)
+        assertEquals("because", fix("becuse"))
+        assertEquals("the", fix("thw"))
+        for (w in listOf("lol", "idk", "tbh", "venmo", "sooo", "hahaha", "zoomed", "bold", "tool", "d"))
+            assertEquals(w, null, fix(w))
+        assertEquals(null, fix("Zoe", byHand = true))          // a capital you pressed shift for: a name
+        assertTrue(Autocorrect.continuesWord("bill@gmail."))   // "com" in an address
+        assertTrue(Autocorrect.continuesWord("#"))
+        assertFalse(Autocorrect.continuesWord("("))
+        assertTrue(Autocorrect.isInflected("facetimed", dict)); assertTrue(Autocorrect.isInflected("tiktoks", dict))
+        assertFalse(Autocorrect.isInflected("pading", dict))   // "padding" doubles the d, so this is a typo
+        assertFalse(Autocorrect.isInflected("mathes", dict))
+    }
+
+    @Test fun bottomRowHasCommaByReturnAndNoFullStop() {
+        val row = g.keys.filter { it.row == 3 }.associateBy { it.id }
+        assertFalse("." in row)
+        assertTrue(row[","]!!.x > row[" "]!!.x && row[","]!!.x < row["ret"]!!.x)
+        assertTrue("." in Geometry.of(W, Layer.LETTERS, dot = true).keys.map { it.id })
+    }
+
     @Test fun practiceScoresLettersNotWords() {
         val s = Practice.score("think it", "thinl it")
         assertEquals(7, s.total); assertEquals(1, s.mistakes); assertEquals(listOf('k'), s.missed)

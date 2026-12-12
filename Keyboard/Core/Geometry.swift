@@ -19,7 +19,8 @@ struct Key {
 }
 
 /// Key positions in points for a keyboard `W` points wide. Same proportions as the web lab and the Android
-/// keyboard, so learned offsets mean the same thing everywhere.
+/// keyboard, so learned offsets mean the same thing everywhere. `dot` adds a full-stop key, for fields where
+/// double-space doesn't type one (email, web addresses, passwords, numbers).
 final class Geometry {
     let W: Double
     let layer: Layer
@@ -28,7 +29,7 @@ final class Geometry {
     let keys: [Key]
     let byCh: [Character: Key]
 
-    private init(W: Double, layer: Layer, globe: Bool) {
+    private init(W: Double, layer: Layer, globe: Bool, dot: Bool) {
         self.W = W
         self.layer = layer
         let side = 3.0, gap = 6.0, keyH = 42.0, rowGap = 12.0, top = 8.0
@@ -66,16 +67,18 @@ final class Geometry {
             for (i, c) in ".,?!'".enumerated() { add("p\(c)", nil, String(c), .sym, x0 + Double(i) * (w + gap), 2, w, String(c)) }
         }
         add("del", nil, nil, .fn, W - side - fnW, 2, fnW, "⌫")
-        // bottom row: layer switch, comma (or the globe key when iOS asks for one), space, full stop, return
-        let f2 = keyW * 1.3, retW = keyW * 1.9
+        // Bottom row: layer switch, (globe when iOS asks for one), space, comma, return. The comma sits by return, well
+        // away from the layer switch (Bill kept hitting 123 when reaching for it); double-space types a full stop, so
+        // there's no full-stop key except in fields where double-space doesn't (`dot`). Same as the Android layout.
+        let f2 = keyW * 1.3, retW = keyW * 1.9, commaW = keyW * 1.3
         add(layer == .letters ? "123" : "abc", nil, nil, .fn, side, 3, f2, layer == .letters ? "123" : "ABC")
-        if globe { add("globe", nil, nil, .fn, side + f2 + gap, 3, keyW, "🌐") }
-        else { add(",", nil, ",", .sym, side + f2 + gap, 3, keyW, ",") }
-        let spX = side + f2 + gap + keyW + gap
+        var spX = side + f2 + gap
+        if globe { add("globe", nil, nil, .fn, spX, 3, keyW, "🌐"); spX += keyW + gap }
         let retX = W - side - retW
-        let dotX = retX - gap - keyW
-        add(" ", " ", " ", .space, spX, 3, dotX - gap - spX, "space")
-        add(".", nil, ".", .sym, dotX, 3, keyW, ".")
+        var x = retX - gap - commaW
+        add(",", nil, ",", .sym, x, 3, commaW, ",")
+        if dot { x -= gap + keyW; add(".", nil, ".", .sym, x, 3, keyW, ".") }
+        add(" ", " ", " ", .space, spX, 3, x - gap - spX, "space")
         add("ret", nil, nil, .fn, retX, 3, retW, "return")
 
         self.keys = keys
@@ -98,12 +101,12 @@ final class Geometry {
     private static var cache: [String: Geometry] = [:]
     private static let lock = NSLock()
 
-    static func of(_ W: Double, _ layer: Layer = .letters, globe: Bool = false) -> Geometry {
+    static func of(_ W: Double, _ layer: Layer = .letters, globe: Bool = false, dot: Bool = false) -> Geometry {
         let w = W.rounded()
-        let key = "\(w)/\(layer.rawValue)/\(globe)"
+        let key = "\(w)/\(layer.rawValue)/\(globe)/\(dot)"
         lock.lock(); defer { lock.unlock() }
         if let g = cache[key] { return g }
-        let g = Geometry(W: w, layer: layer, globe: globe)
+        let g = Geometry(W: w, layer: layer, globe: globe, dot: dot)
         cache[key] = g
         return g
     }
