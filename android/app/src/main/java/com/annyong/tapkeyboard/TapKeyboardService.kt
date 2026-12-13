@@ -150,6 +150,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 ic.setComposingText(cur, 1)
             }
             Kind.SPACE -> {
+                if (layer == Layer.SYM1 || layer == Layer.SYM2) layer = Layer.LETTERS   // space ends a run of symbols, like Apple's keyboard
                 // Two quick taps of space after a word: "word " becomes "word. ", like other phone keyboards.
                 val now = android.os.SystemClock.uptimeMillis()
                 val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
@@ -169,6 +170,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
             Kind.SYM -> {
                 val s = k.out!!
                 val endsSentence = s in listOf(".", ",", "?", "!", ":", ";")
+                val prevChar = ic.getTextBeforeCursor(1, 0)?.lastOrNull()
                 when {
                     cur.isNotEmpty() && endsSentence -> finishWord(s, correct = true)
                     cur.isNotEmpty() -> finishWord(s, correct = false)   // apostrophe, hyphen and the like: keep the word as typed
@@ -179,7 +181,9 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                     else -> ic.commitText(s, 1)
                 }
                 justSpaced = false
-                if (s == "'" && layer != Layer.LETTERS) layer = Layer.LETTERS
+                // Back to letters straight after an apostrophe or a punctuation mark, except inside a number
+                // ("3.5", "1,000", "10:30") where more digits follow.
+                if ((layer == Layer.SYM1 || layer == Layer.SYM2) && (s == "'" || (endsSentence && prevChar?.isDigit() != true))) layer = Layer.LETTERS
                 if (layer == Layer.EMOJI) noteEmoji(s)
                 autoCaps()
             }
