@@ -163,6 +163,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             proxy.insertText(s)
             cur += s; curTaps.append(tap)
         case .space:
+            if layer == .sym1 || layer == .sym2 { layer = .letters }   // space ends a run of symbols, like Apple's keyboard
             // Two quick taps of space after a word: "word " becomes "word. ", like Apple's keyboard.
             let now = Date()
             let before = proxy.documentContextBeforeInput ?? ""
@@ -180,6 +181,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         case .sym:
             let s = k.out!
             let endsSentence = [".", ",", "?", "!", ":", ";"].contains(s)
+            let prevChar = proxy.documentContextBeforeInput?.last
             if !cur.isEmpty && endsSentence { finishWord(sep: s, correct: true) }
             else if !cur.isEmpty { finishWord(sep: s, correct: false) }      // apostrophe, hyphen and the like: keep the word as typed
             else if justSpaced && endsSentence {                               // "word ." becomes "word. "
@@ -187,7 +189,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
                 recent.last?.canRevert = false
             } else { proxy.insertText(s) }
             justSpaced = false
-            if s == "'" && layer != .letters { layer = .letters }
+            // Back to letters straight after an apostrophe or a punctuation mark, except inside a number
+            // ("3.5", "1,000", "10:30") where more digits follow.
+            if (layer == .sym1 || layer == .sym2) && (s == "'" || (endsSentence && !(prevChar?.isNumber ?? false))) { layer = .letters }
             if layer == .emoji { noteEmoji(s) }
             autoCaps()
         case .fn:
