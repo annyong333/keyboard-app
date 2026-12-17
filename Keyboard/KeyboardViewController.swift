@@ -46,7 +46,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     private var capByHand = false        // the word being typed started with a capital you pressed shift for
     private(set) var strip: [StripItem] = []
     var globe: Bool { needsInputModeSwitchKey }
-    var dot: Bool { !wordFeatures }
+    var dot: Bool { literalField }
     private(set) var emojiTab = 0
     private var shownRecent: [String] = []   // "recently used" as it was when the tab opened (so it doesn't shuffle under your finger)
 
@@ -75,6 +75,18 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     var dark: Bool { textDocumentProxy.keyboardAppearance == .dark || traitCollection.userInterfaceStyle == .dark }
 
     /// Off in password, email and web-address fields, and wherever the app turns autocorrection off.
+    /// A field for addresses, passwords or numbers rather than words: it gets a full-stop key, since double-space
+    /// doesn't type one there. Fields that only turn autocorrect off (lots of chat and search boxes) aren't one of
+    /// these, so the everyday keyboard keeps its plain bottom row.
+    private var literalField: Bool {
+        let p = textDocumentProxy
+        if p.isSecureTextEntry == true { return true }
+        switch p.keyboardType ?? .default {
+        case .emailAddress, .URL, .webSearch, .numberPad, .phonePad, .decimalPad, .asciiCapableNumberPad: return true
+        default: return false
+        }
+    }
+
     private var wordFeatures: Bool {
         let p = textDocumentProxy
         if p.isSecureTextEntry == true || p.autocorrectionType == .no { return false }
@@ -180,7 +192,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             // Two quick taps of space after a word: "word " becomes "word. ", like Apple's keyboard.
             let now = Date()
             let before = proxy.documentContextBeforeInput ?? ""
-            if cur.isEmpty && justSpaced && wordFeatures && now.timeIntervalSince(lastSpace) < 0.45 && before.hasSuffix(" "),
+            if cur.isEmpty && justSpaced && !literalField && now.timeIntervalSince(lastSpace) < 0.45 && before.hasSuffix(" "),
                let c = before.dropLast().last, c.isLetter || c.isNumber || c == "'" || c == "\"" || c == ")" {
                 proxy.deleteBackward(); proxy.insertText(". ")
                 recent.last?.canRevert = false

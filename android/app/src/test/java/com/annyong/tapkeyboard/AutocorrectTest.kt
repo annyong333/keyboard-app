@@ -131,10 +131,12 @@ class AutocorrectTest {
         assertEquals("from", Autocorrect.correction(dict, taps("frim"), p, "frim", false))
     }
 
-    @Test fun bottomRowHasCommaByReturnAndNoFullStop() {
+    // Bill: "i keep accidentally tapping the comma key ... i don't think i need it on the main keyboard".
+    @Test fun bottomRowHasNoCommaOrFullStop() {
         val row = g.keys.filter { it.row == 3 }.associateBy { it.id }
-        assertFalse("." in row)
-        assertTrue(row[","]!!.x > row[" "]!!.x && row[","]!!.x < row["ret"]!!.x)
+        assertFalse("." in row); assertFalse("," in row)
+        assertEquals(row["ret"]!!.x, row[" "]!!.x + row[" "]!!.w + 6f, 0.01f)   // space reaches return
+        assertTrue(Geometry.of(W, Layer.SYM1).keys.any { it.out == "," })       // commas live on the 123 page
         assertTrue("." in Geometry.of(W, Layer.LETTERS, dot = true).keys.map { it.id })
     }
 

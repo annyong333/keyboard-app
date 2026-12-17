@@ -37,9 +37,9 @@ def layout(W):
     for i, c in enumerate("asdfghjkl"): add(c, side + px/2 + i*px, 1, keyW)
     for i, c in enumerate("zxcvbnm"): add(c, side + 1.5*px + i*px, 2, keyW)
     fnW = keyW*1.33; add("<", W - side - fnW, 2, fnW)
-    f2, retW, commaW = keyW*1.3, keyW*1.9, keyW*1.3
-    spX = side + f2 + gap; retX = W - side - retW; commaX = retX - gap - commaW
-    add(" ", spX, 3, commaX - gap - spX); add(",", commaX, 3, commaW)
+    f2, retW = keyW*1.3, keyW*1.9
+    spX = side + f2 + gap; retX = W - side - retW
+    add(" ", spX, 3, retX - gap - spX)
     return keys
 
 failures = []
@@ -101,18 +101,18 @@ clear()
 for c in "thw ": tap(c)
 check("neighbour-key slip", text(), "The ")
 clear()
-# 4. A correctly typed word is left alone, and the comma (now by the return key) tucks in after the word.
-for c in "hello friend ,": tap(c)
-check("correct words left alone, comma tidied", text(), "Hello friend, ")
+# 4. Correctly typed words are left alone.
+for c in "hello friend ": tap(c)
+check("correct words left alone", text(), "Hello friend ")
 shot("3-hello-friend")
 # 5. Contractions get their apostrophe.
 clear()
 for c in "dont ": tap(c)
 check("contraction gets its apostrophe", text(), "Don't ")
 shot("4-dont")
-# 6. Backspacing over the comma after a word picks the word up again, so you can finish it ("thing," -> "things").
+# 6. Backspacing over the space after a word picks the word up again, so you can finish it ("thing" -> "things").
 clear()
-for c in "thing,<s ": tap(c)
+for c in "thing <s ": tap(c)
 check("backspace into the last word to fix it", text(), "Things ")
 # 7. A letter fixed with backspace while typing (the keyboard learns from this fix).
 clear()

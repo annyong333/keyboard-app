@@ -46,12 +46,13 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     private var lastShiftTap = 0L
     private var wordFeatures = true            // false in password, email and web-address fields
     private var rawField = false               // a field that doesn't support in-progress words (e.g. a terminal)
+    private var literalField = false           // password, email, web-address or number field: gets a full-stop key
 
     override var layer = Layer.LETTERS
     override var shift = 0                     // 0 off, 1 next letter only, 2 caps lock
     private var userShift = false              // shift is on because you pressed it (not because a sentence starts)
     private var capByHand = false              // the word being typed started with a capital you pressed shift for
-    override val dot get() = !wordFeatures
+    override val dot get() = literalField
     override var emojiTab = 0
     private var shownRecent: List<String> = emptyList()   // "recently used" as it was when the tab opened (so it doesn't shuffle under your finger)
 
@@ -89,14 +90,16 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         val variation = attr.inputType and InputType.TYPE_MASK_VARIATION
         rawField = attr.inputType == InputType.TYPE_NULL
         layer = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME) Layer.SYM1 else Layer.LETTERS
-        wordFeatures = cls == InputType.TYPE_CLASS_TEXT && !rawField &&
-            variation != InputType.TYPE_TEXT_VARIATION_PASSWORD &&
-            variation != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD &&
-            variation != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD &&
-            variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS &&
-            variation != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS &&
-            variation != InputType.TYPE_TEXT_VARIATION_URI &&
-            (attr.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0
+        // Fields that only turn suggestions off (lots of chat and search boxes) aren't "literal": they keep double-space
+        // for a full stop and the plain bottom row.
+        literalField = cls != InputType.TYPE_CLASS_TEXT || rawField ||
+            variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
+            variation == InputType.TYPE_TEXT_VARIATION_URI
+        wordFeatures = !literalField && (attr.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0
         shift = 0
         autoCaps()
         refresh()
@@ -168,7 +171,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 val now = android.os.SystemClock.uptimeMillis()
                 val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
                 val c = before.getOrNull(0)
-                if (cur.isEmpty() && justSpaced && wordFeatures && now - lastSpace < 450 && before.length == 2 && before[1] == ' ' &&
+                if (cur.isEmpty() && justSpaced && !literalField && now - lastSpace < 450 && before.length == 2 && before[1] == ' ' &&
                     c != null && (c.isLetterOrDigit() || c == '\'' || c == '"' || c == ')')) {
                     ic.deleteSurroundingText(1, 0); ic.commitText(". ", 1)
                     recent.lastOrNull()?.canRevert = false
