@@ -83,6 +83,10 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertEqual(Contractions.spell("id", prev: "your"), "id")
         XCTAssertEqual(Contractions.spell("id", prev: "so"), "I'd")
     }
+    func testWordFragmentsNeverJoinTheDictionary() {
+        for w in ["ll", "rd", "st", "th"] { XCTAssertTrue(Contractions.fragments.contains(w)) }
+        XCTAssertFalse(Contractions.fragments.contains("lol"))
+    }
     func testEndOfAContractionIsLeftAlone() {
         XCTAssertTrue(Autocorrect.continuesWord("I'"))
         XCTAssertTrue(Autocorrect.continuesWord("I’"))

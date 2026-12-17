@@ -48,6 +48,10 @@ object Contractions {
     )
 
     /** The spelling of a dictionary word, given the word before it (null at the start of a sentence). */
+    /** Ends of contractions and of numbers ("I'll", "3rd"): pieces the keyboard once mistook for whole words.
+     *  They never join your dictionary, since "th" there would stop "th" being fixed to "the". */
+    val FRAGMENTS = setOf("ll", "ve", "re", "nt", "st", "nd", "rd", "th", "s", "t", "d", "m")
+
     fun spell(w: String, prev: String?): String {
         ALWAYS[w]?.let { return it }
         val c = CONTEXTUAL[w]
