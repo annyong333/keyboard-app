@@ -62,6 +62,9 @@ object Autocorrect {
      *  autocorrect swaps it. Measured with Harness.kt: cuts the real words wrongly swapped ("bold" → "hold") by
      *  more than half and costs no typo fixes. Same value on iPhone. */
     const val DICT_MARGIN = 3.0
+    /** For a word the dictionary doesn't know: leave it when even the best fix fits the taps far worse than the
+     *  word as typed ("smashburger" isn't a mistyped "hamburger"). Harness.kt: costs no typo fixes worth having. */
+    const val UNKNOWN_MARGIN = -8.0
 
     private val REPEAT = Regex("(.)\\1\\1$")
     private val LAUGH = Regex("^(?:ha|he|ah|lo)+[hl]?$")
@@ -73,16 +76,23 @@ object Autocorrect {
      * What autocorrect turns a finished word into (a lowercase dictionary word), or null to leave it as typed.
      * The one place this is decided: the keyboard and its suggestion bar both ask here. [typed] is as shown
      * (with capitals); [byHand] means you pressed shift for its first letter yourself, so it's likely a name.
+     * [penalty] gives, for a candidate fix, extra margin learned from your undos (zero by default).
      */
-    fun correction(dict: Dictionary, taps: List<Tap>, p: Params, typed: String, byHand: Boolean): String? {
+    fun correction(dict: Dictionary, taps: List<Tap>, p: Params, typed: String, byHand: Boolean,
+                   penalty: (String) -> Double = { 0.0 }): String? {
         val w = typed.lowercase()
         if (w.length < 2 || taps.size != w.length || !w.all { it in 'a'..'z' }) return null   // "d" isn't a mistyped "do"
         if (byHand && typed[0].isUpperCase()) return null      // "Zoe", "OK": capitalised on purpose
         if (isStretched(w) || isInflected(w, dict)) return null
         val best = scored(dict, taps, p, 1).firstOrNull() ?: return null
         if (best.first == w) return null
-        // A real word you typed exactly is kept unless another fits clearly better.
-        if (dict.has(w) && best.second - literal(dict, taps, p, w) < DICT_MARGIN) return null
+        // A real word you typed exactly is kept unless another fits clearly better; an unknown word unless the fix
+        // fits at least passably ("smashburger" stays). Once you've undone this change (see Habits), the fix must
+        // beat what you typed by the [penalty]'s margin.
+        val known = dict.has(w)
+        val pen = penalty(best.first)
+        val margin = if (pen > 0) (if (known) DICT_MARGIN else 0.0) + pen else if (known) DICT_MARGIN else UNKNOWN_MARGIN
+        if (best.second - literal(dict, taps, p, w) < margin) return null
         return best.first
     }
 

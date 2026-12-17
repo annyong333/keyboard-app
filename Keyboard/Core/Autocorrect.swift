@@ -112,6 +112,9 @@ enum Autocorrect {
     /// autocorrect swaps it. Measured with the Android Harness test: cuts the real words wrongly swapped ("bold" →
     /// "hold") by more than half and costs no typo fixes. Same value on Android.
     static let dictMargin = 3.0
+    /// For a word the dictionary doesn't know: leave it when even the best fix fits the taps far worse than the
+    /// word as typed ("smashburger" isn't a mistyped "hamburger"). Same value on Android.
+    static let unknownMargin = -8.0
 
     /// A last letter held for effect ("sooo", "yesss", "nooo"), or laughter ("hahaha", "hehe"). Left as typed.
     static func isStretched(_ w: String) -> Bool {
@@ -122,14 +125,21 @@ enum Autocorrect {
     /// What autocorrect turns a finished word into (a lowercase dictionary word), or nil to leave it as typed.
     /// The one place this is decided: the keyboard and its suggestion bar both ask here. `typed` is as shown
     /// (with capitals); `byHand` means you pressed shift for its first letter yourself, so it's likely a name.
-    static func correction(_ dict: WordList, _ taps: [Tap], _ p: Params, typed: String, byHand: Bool) -> String? {
+    /// `penalty` gives, for a candidate fix, extra margin learned from your undos (see Habits; zero by default).
+    static func correction(_ dict: WordList, _ taps: [Tap], _ p: Params, typed: String, byHand: Bool,
+                           penalty: (String) -> Double = { _ in 0 }) -> String? {
         let w = typed.lowercased()
         guard w.count >= 2, taps.count == w.count, w.allSatisfy({ $0 >= "a" && $0 <= "z" }) else { return nil }   // "d" isn't a mistyped "do"
         if byHand, let f = typed.first, f.isUppercase { return nil }      // "Zoe", "OK": capitalised on purpose
         if isStretched(w) || isInflected(w, dict) { return nil }
         guard let best = scored(dict, taps, p, k: 1).first, best.0 != w else { return nil }
-        // A real word you typed exactly is kept unless another fits clearly better.
-        if dict.has(w) && best.1 - literal(dict, taps, p, w) < dictMargin { return nil }
+        // A real word you typed exactly is kept unless another fits clearly better; an unknown word unless the fix
+        // fits at least passably ("smashburger" stays). Once you've undone this change (see Habits), the fix must
+        // beat what you typed by the penalty's margin.
+        let known = dict.has(w)
+        let pen = penalty(best.0)
+        let margin = pen > 0 ? (known ? dictMargin : 0) + pen : (known ? dictMargin : unknownMargin)
+        if best.1 - literal(dict, taps, p, w) < margin { return nil }
         return best.0
     }
 

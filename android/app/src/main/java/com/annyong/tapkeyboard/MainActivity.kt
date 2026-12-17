@@ -239,6 +239,17 @@ private fun ProgressScreen(version: Int) {
                 Text("You hit it ${k.driftWords}, so Thumbprint now reads taps there as ${k.c.uppercaseChar()}.")
             }
         }
+        val changes = remember(version) { Insights.changes }
+        if (changes.isNotEmpty()) section("Recent changes",
+            footer = "Words autocorrect changed, you picked from the suggestions, or fixed with backspace, and what Thumbprint learned from each. Kept only on this phone, and not in password, email or web-address boxes.") {
+            for (c in changes.take(50)) {
+                val (title, detail) = Insights.describe(c)
+                Column {
+                    Text(title, fontWeight = FontWeight.SemiBold)
+                    Secondary(detail)
+                }
+            }
+        }
         val personal = Insights.personal
         if (personal.isNotEmpty()) section("Words it added to your dictionary",
             footer = "Words you kept by undoing a correction twice. Autocorrect leaves them alone now.") {

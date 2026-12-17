@@ -14,6 +14,19 @@ object Insights {
 
     class Day(val key: String, val date: Long, val words: Int, val clean: Double, val learned: Int)
 
+    /** The change log, newest first. */
+    val changes: List<Change> get() = synchronized(Brain) { Brain.changes.reversed() }
+
+    /** A log entry in words: "becuse → Because" and "Autocorrect, after “so” · 3:41 PM · learned 6 taps". */
+    fun describe(c: Change): Pair<String, String> {
+        val title = (if (c.typed == c.shown) c.shown else "${c.typed} → ${c.shown}") + if (c.undone) "  (undone)" else ""
+        val who = when (c.how) { "autocorrect" -> "Autocorrect"; "suggestion" -> "You picked it from the suggestions"; else -> "You fixed it" }
+        val parts = mutableListOf(who + (c.prev?.let { " after “$it”" } ?: ""), SimpleDateFormat("MMM d, h:mm a", Locale.US).format(c.time))
+        if (c.fixes.isNotEmpty()) parts.add("letters fixed: ${c.fixes}")
+        if (c.learned > 0) parts.add("learned ${c.learned} tap${if (c.learned == 1) "" else "s"}")
+        return title to (parts.joinToString(" · ") + if (c.note.isNotEmpty()) "\n${c.note}" else "")
+    }
+
     /** Per day: share of words typed right first time (no correction needed), for days with at least 5 words. */
     val days: List<Day>
         get() {

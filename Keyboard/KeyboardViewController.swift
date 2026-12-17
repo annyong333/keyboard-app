@@ -4,18 +4,24 @@ import UIKit
 /// finishes a word, and autocorrect may swap it for the dictionary word your taps fit best. Backspace straight after
 /// a correction undoes it. Once you've moved on from a word, its taps are lined up with the word you kept and the
 /// keyboard learns from them. A word where you undid the correction teaches nothing. Same behaviour as Android.
+/// A tap you backspaced over: the letter it was read as, and the letter you typed in its place.
+struct Fix { let tap: Tap; let was: Character; let meant: Character }
+
 final class KeyboardViewController: UIInputViewController, KeyboardHost {
     /// A finished word, kept until the next one so it can still be undone.
     private final class Word {
         let taps: [Tap], typed: String, shown: String, sep: String, corrected: Bool
         /// What backspace puts back: what you typed, with its apostrophe if it needs one ("im" → "I'm").
         let revertTo: String
-        /// Taps you backspaced over and retyped as another letter: the tap and the letter you meant.
-        let fixes: [(Tap, Character)]
+        /// Taps you backspaced over and retyped as another letter.
+        let fixes: [Fix]
+        /// The word before it (nil at the start of a sentence), and its change-log entry if it has one.
+        let prev: String?, changeId: Int?
         var canRevert: Bool, reverted = false, settled = false
-        init(taps: [Tap], typed: String, shown: String, sep: String, corrected: Bool, revertTo: String, fixes: [(Tap, Character)]) {
+        init(taps: [Tap], typed: String, shown: String, sep: String, corrected: Bool, revertTo: String, fixes: [Fix],
+             prev: String?, changeId: Int?) {
             self.taps = taps; self.typed = typed; self.shown = shown; self.sep = sep; self.corrected = corrected
-            self.revertTo = revertTo; self.fixes = fixes; canRevert = corrected
+            self.revertTo = revertTo; self.fixes = fixes; self.prev = prev; self.changeId = changeId; canRevert = corrected
         }
     }
 
@@ -24,7 +30,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     private var cur = ""                 // the word being typed, as shown (with capitals)
     private var curTaps: [Tap] = []
     private var undone: [Int: (Tap, Character)] = [:]   // taps you backspaced over in this word, by position
-    private var curFixes: [(Tap, Character)] = []       // ...and the letter you retyped in their place
+    private var curFixes: [Fix] = []                    // ...and the letter you retyped in their place
+    private var resumed: Word?                          // the finished word you backspaced into, now being fixed
     private var glued = false            // the word started right after a letter or number, so it's only part of a word
     private var recent: [Word] = []
     private var justSpaced = false
@@ -119,7 +126,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         let tail = String(before.reversed().prefix { $0.isLetter || $0 == "'" || $0 == "’" }.reversed())
         let lagging = !tail.isEmpty && cur.hasPrefix(tail)   // some apps report the text a beat late
         if !cur.isEmpty && !before.hasSuffix(cur) && !lagging {
-            cur = ""; curTaps = []; undone = [:]; curFixes = []
+            cur = ""; curTaps = []; undone = [:]; curFixes = []; resumed = nil
             recent.forEach { $0.canRevert = false }
         }
         if cur.isEmpty { autoCaps() }
@@ -127,7 +134,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     }
 
     private func startField() {
-        cur = ""; curTaps = []; undone = [:]; curFixes = []; justSpaced = false
+        cur = ""; curTaps = []; undone = [:]; curFixes = []; resumed = nil; justSpaced = false
         recent.forEach { $0.canRevert = false }
         switch textDocumentProxy.keyboardType ?? .default {
         case .numberPad, .phonePad, .decimalPad, .asciiCapableNumberPad, .numbersAndPunctuation: layer = .sym1
@@ -166,7 +173,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             if cur.isEmpty { glued = Autocorrect.continuesWord(proxy.documentContextBeforeInput ?? "") }
             proxy.insertText(s)
             // Retyping a letter you just backspaced over: the old tap was meant for this letter.
-            if let u = undone.removeValue(forKey: cur.count), let now = k.ch, now != u.1 { curFixes.append((u.0, now)) }
+            if let u = undone.removeValue(forKey: cur.count), let now = k.ch, now != u.1 { curFixes.append(Fix(tap: u.0, was: u.1, meant: now)) }
             cur += s; curTaps.append(tap)
         case .space:
             if layer == .sym1 || layer == .sym2 { layer = .letters }   // space ends a run of symbols, like Apple's keyboard
@@ -288,7 +295,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             proxy.deleteBackward()
             return
         }
-        undone = [:]   // deleting past the start of the word: what comes next is a new word, not a retyped letter
+        // Deleting past the start of the word: what comes next is a new word, not a retyped letter.
+        undone = [:]; curFixes = []; resumed = nil
         if let w = recent.last, w.canRevert {
             let inserted = w.shown + w.sep
             if (proxy.documentContextBeforeInput ?? "").hasSuffix(inserted) {
@@ -297,6 +305,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
                 proxy.insertText(w.revertTo + w.sep)
                 w.reverted = true; w.canRevert = false
                 brain.count("undos")
+                let fix = letters(w.shown)
+                if fix != w.typed.lowercased() {
+                    brain.habits.undone(prev: w.prev, typed: w.typed.lowercased(), fix: fix)
+                    let note = "Undone, so it's now slower to make this change" + (w.prev.map { " after “\($0)”" } ?? "")
+                    brain.updateChange(w.changeId) { c in c.undone = true; c.note = note }
+                    brain.changed()
+                }
                 if w.revertTo == w.typed { brain.keptWord(w.typed.lowercased()) }
                 return
             }
@@ -304,14 +319,18 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         recent.last?.canRevert = false
         // Backspacing over the space or punctuation after the word you just typed picks that word up again, so the
         // fix you make next ("thing," → "things") is learned like one made while typing it.
-        if let w = recent.last, !w.settled, !w.reverted, !w.sep.isEmpty, w.shown.count == w.taps.count,
-           w.shown.allSatisfy({ $0.isLetter }), (proxy.documentContextBeforeInput ?? "").hasSuffix(w.shown + w.sep) {
-            for _ in 0..<w.sep.count { proxy.deleteBackward() }
-            recent.removeLast()
-            cur = w.shown; curTaps = w.taps; curFixes = w.fixes; undone = [:]; glued = false
-            brain.count("words", by: -1)
-            if w.corrected { brain.count("corrections", by: -1) }
-            return
+        // That includes a word whose correction you just undid ("fo" → "of", undo, then fix it to "for").
+        if let w = recent.last, !w.settled, !w.reverted || w.revertTo == w.typed, !w.sep.isEmpty {
+            let text = w.reverted ? w.revertTo : w.shown
+            if text.count == w.taps.count, text.allSatisfy({ $0.isLetter }), (proxy.documentContextBeforeInput ?? "").hasSuffix(text + w.sep) {
+                for _ in 0..<w.sep.count { proxy.deleteBackward() }
+                recent.removeLast()
+                cur = text; curTaps = w.taps; curFixes = w.fixes; undone = [:]; glued = false
+                resumed = w
+                brain.count("words", by: -1)
+                if w.corrected && !w.reverted { brain.count("corrections", by: -1) }
+                return
+            }
         }
         proxy.deleteBackward()
         autoCaps()
@@ -343,7 +362,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         let w = typed.lowercased()
         var fix: String?
         if let d = brain.dict, let first = curTaps.first, curTaps.count == w.count {
-            fix = Autocorrect.correction(d, curTaps, params(first.w), typed: typed, byHand: capByHand)
+            let habits = brain.habits
+            fix = Autocorrect.correction(d, curTaps, params(first.w), typed: typed, byHand: capByHand) {
+                habits.penalty(prev: prev, typed: w, fix: $0)
+            }
         }
         if let f = fix { return shape(f, typed, prev) }
         if Contractions.spell(w, prev: prev) != w { return shape(w, typed, prev) }
@@ -356,6 +378,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         if !cur.isEmpty && before.hasSuffix(cur) { before.removeLast(cur.count) }
         return Contractions.previousWord(before)
     }
+
+    /// A word's letters only, lowercased ("I'll" → "ill"), as autocorrect knows it.
+    private func letters(_ s: String) -> String { String(s.lowercased().filter { $0 >= "a" && $0 <= "z" }) }
 
     /// How a dictionary word should appear, given how you typed it (capitals) and the word before it (apostrophes).
     private func shape(_ word: String, _ typed: String, _ prev: String?) -> String {
@@ -381,8 +406,19 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         } else {
             proxy.insertText(sep)
         }
-        recent.append(Word(taps: curTaps, typed: typed, shown: shown, sep: sep, corrected: corrected, revertTo: revertTo, fixes: curFixes))
-        cur = ""; curTaps = []; undone = [:]; curFixes = []
+        // The change log: words autocorrect changed, you picked from the bar, or you fixed yourself.
+        let was = resumed
+        var how: String?
+        if let c = chosen, c.lowercased() != typed.lowercased() { how = "suggestion" }
+        else if corrected { how = "autocorrect" }
+        else if !curFixes.isEmpty || (was.map { letters(shown) != letters($0.shown) } ?? false) { how = "you" }
+        let changeId = how.flatMap { h in
+            wordFeatures ? brain.logChange(prev: prev, typed: was?.typed ?? typed, shown: shown, how: h,
+                                           fixes: curFixes.map { "\($0.was)→\($0.meant)" }.joined(separator: ", ")) : nil
+        }
+        recent.append(Word(taps: curTaps, typed: typed, shown: shown, sep: sep, corrected: corrected, revertTo: revertTo,
+                           fixes: curFixes, prev: prev, changeId: changeId))
+        cur = ""; curTaps = []; undone = [:]; curFixes = []; resumed = nil
         justSpaced = sep == " "
         settle(keep: 1)
     }
@@ -394,6 +430,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         for w in recent.dropLast(keep) where !w.settled {
             w.settled = true
             if w.reverted || w.taps.isEmpty { continue }
+            let fix = letters(w.shown)
+            if w.corrected && fix != w.typed.lowercased() { brain.habits.kept(prev: w.prev, typed: w.typed.lowercased(), fix: fix) }
+            let before = n
             let target = String(w.shown.lowercased().filter { $0 >= "a" && $0 <= "z" })
             if target.isEmpty { continue }
             // Only learn from real words: a typo left as typed (autocorrect off, or no fix found) would teach the wrong keys.
@@ -413,13 +452,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             }
             // Your own fixes: each tap you backspaced over teaches the key you meant. These are the taps a plain
             // keyboard gets wrong, so they're the most useful ones to learn from.
-            for (t, ch) in w.fixes where chars.contains(ch) && !Autocorrect.far(t, ch) {
+            for f in w.fixes where chars.contains(f.meant) && !Autocorrect.far(f.tap, f.meant) {
+                let t = f.tap, ch = f.meant
                 let g = Geometry.of(t.w), o = Geometry.offset(g.byCh[ch]!, t.x, t.y)
                 model.learn(LetterPairs.index[ch]!, o.dx, o.dy, model.params(g))
                 brain.noteTap(ch, o.dx / g.px, o.dy / g.py)
                 brain.noteMissed(ch)
                 n += 1
             }
+            brain.updateChange(w.changeId) { $0.learned = n - before }
         }
         while recent.count > 3 { recent.removeFirst() }
         brain.learned(n)

@@ -18,6 +18,11 @@ final class Brain {
     var width = 0.0
     private var unsaved = 0
     private var lastReset = 0.0
+    /// What autocorrect has learned from the changes you undid or kept, by context.
+    var habits = Habits()
+    /// The change log for the Progress tab, oldest first; only the last `logSize` are kept.
+    private(set) var changes: [Change] = []
+    static let logSize = 200
     /// True once a save to the shared folder has worked, meaning Full Access is on and the app can see the data.
     private(set) var sharing = false
 
@@ -39,6 +44,7 @@ final class Brain {
             if let t = s.keyTaps, t.count == 26 { keyTaps = t }
             if let e = s.keyErrors, e.count == 26 { keyErrors = e }
             width = s.width ?? 0
+            habits = s.habits ?? Habits(); changes = s.changes ?? []
         }
         // Counts from before the dashboard lived in the keyboard's own settings: bring them across once.
         let old = UserDefaults.standard
@@ -64,6 +70,7 @@ final class Brain {
         lastReset = t; UserDefaults.standard.set(t, forKey: "lastReset")
         model.reset(); stats = [:]; days = [:]; recent = [:]
         keyTaps = [Int](repeating: 0, count: 26); keyErrors = keyTaps
+        habits = Habits(); changes = []
         save()
     }
 
@@ -114,13 +121,28 @@ final class Brain {
         keyErrors[i] += 1; count("handFixes")
     }
 
+    /// Start a change-log entry: a word autocorrect changed, you picked from the bar, or you fixed with backspace.
+    func logChange(prev: String?, typed: String, shown: String, how: String, fixes: String) -> Int {
+        let id = (changes.last?.id ?? 0) + 1
+        changes.append(Change(id: id, time: Date(), prev: prev, typed: typed, shown: shown, how: how, fixes: fixes))
+        if changes.count > Self.logSize { changes.removeFirst(changes.count - Self.logSize) }
+        changed()
+        return id
+    }
+
+    /// Update a change-log entry (undone, taps learned).
+    func updateChange(_ id: Int?, _ edit: (inout Change) -> Void) {
+        guard let id, let i = changes.lastIndex(where: { $0.id == id }) else { return }
+        edit(&changes[i])
+    }
+
     func learned(_ n: Int) { guard n > 0 else { return }; count("learned", by: n); unsaved += n; if unsaved >= 40 { save() } }
     func changed() { unsaved += 1; if unsaved >= 40 { save() } }
 
     func save() {
         unsaved = 0
         let s = Saved(model: model.state, personal: personal, kept: kept, stats: stats, days: days, recent: recent,
-                      keyTaps: keyTaps, keyErrors: keyErrors, width: width, savedAt: Date())
+                      keyTaps: keyTaps, keyErrors: keyErrors, width: width, savedAt: Date(), habits: habits, changes: changes)
         guard let data = Store.encode(s) else { return }
         // Shared folder first (works only with Full Access); keep the private copy current too, as a fallback.
         if let f = Store.groupFile, (try? data.write(to: f, options: .atomic)) != nil { sharing = true } else { sharing = false }

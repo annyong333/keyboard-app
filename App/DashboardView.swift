@@ -21,6 +21,7 @@ struct DashboardView: View {
                     heatmap
                     if !insights.problemKeys.isEmpty { problems }
                     if !insights.adjusted.isEmpty { adjusted }
+                    if !insights.changes.isEmpty { changeLog }
                     if !insights.personal.isEmpty { personalWords }
                 }
             }
@@ -107,6 +108,19 @@ struct DashboardView: View {
                 }
             }
         } header: { Text("What it has adjusted") }
+    }
+
+    private var changeLog: some View {
+        Section {
+            ForEach(insights.changes.prefix(50)) { c in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(c.title).font(.body.weight(.semibold))
+                    Text(c.detail).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        } header: { Text("Recent changes") } footer: {
+            Text("Words autocorrect changed, you picked from the suggestions, or fixed with backspace, and what Thumbprint learned from each. Kept only on this phone, and not in password, email or web-address boxes.")
+        }
     }
 
     private var personalWords: some View {
