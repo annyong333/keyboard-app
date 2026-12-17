@@ -141,11 +141,14 @@ texts = [n.get("text") or "" for n in dump().iter("node") if n.get("text")]
 print("progress screen:", texts[:12])
 learned = texts[texts.index("taps learned") - 1] if "taps learned" in texts else "0"
 check("it learned from the words typed", int(learned.replace(",", "") or 0) > 0, True)
-adb("shell", "input", "swipe", "540", "2000", "540", "300", "300"); time.sleep(1)
-adb("shell", "input", "swipe", "540", "2000", "540", "300", "300"); time.sleep(1)
+# Scroll down until the change log is on screen (screens differ in size).
+found = False
+for _ in range(8):
+    texts = [n.get("text") or "" for n in dump().iter("node") if n.get("text")]
+    if any(t.lower().startswith("frim → from") and "undone" in t for t in texts): found = True; break
+    adb("shell", "input", "swipe", str(sw // 2), str(sh * 3 // 4), str(sw // 2), str(sh // 4), "300"); time.sleep(1)
 shot("5b-progress-log")
-texts = [n.get("text") or "" for n in dump().iter("node") if n.get("text")]
-check("change log shows the undone correction", any(t.lower().startswith("frim → from") and "undone" in t for t in texts), True)
+check("change log shows the undone correction", found, True)
 # The other tabs open without crashing.
 for name, tab in (("6-practice", "1"), ("7-settings", "2")):
     adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity", "--activity-single-top", "--ei", "tab", tab); time.sleep(2); shot(name)
