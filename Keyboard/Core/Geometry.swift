@@ -67,16 +67,15 @@ final class Geometry {
             for (i, c) in ".,?!'".enumerated() { add("p\(c)", nil, String(c), .sym, x0 + Double(i) * (w + gap), 2, w, String(c)) }
         }
         add("del", nil, nil, .fn, W - side - fnW, 2, fnW, "⌫")
-        // Bottom row: layer switch, (globe when iOS asks for one), space, comma, return. The comma sits by return, well
-        // away from the layer switch (Bill kept hitting 123 when reaching for it); double-space types a full stop, so
-        // there's no full-stop key except in fields where double-space doesn't (`dot`). Same as the Android layout.
-        let f2 = keyW * 1.3, retW = keyW * 1.9, commaW = keyW * 1.3
+        // Bottom row: layer switch, (globe when iOS asks for one), space, return. No comma key (Bill kept hitting it by
+        // accident and types commas from the 123 page); double-space types a full stop, so there's no full-stop key
+        // either, except in fields where double-space doesn't (`dot`). Same as the Android layout.
+        let f2 = keyW * 1.3, retW = keyW * 1.9
         add(layer == .letters ? "123" : "abc", nil, nil, .fn, side, 3, f2, layer == .letters ? "123" : "ABC")
         var spX = side + f2 + gap
         if globe { add("globe", nil, nil, .fn, spX, 3, keyW, "🌐"); spX += keyW + gap }
         let retX = W - side - retW
-        var x = retX - gap - commaW
-        add(",", nil, ",", .sym, x, 3, commaW, ",")
+        var x = retX
         if dot { x -= gap + keyW; add(".", nil, ".", .sym, x, 3, keyW, ".") }
         add(" ", " ", " ", .space, spX, 3, x - gap - spX, "space")
         add("ret", nil, nil, .fn, retX, 3, retW, "return")

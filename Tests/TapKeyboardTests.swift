@@ -143,12 +143,14 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertEqual(Autocorrect.correction(Self.dict, taps("frim"), p, typed: "frim", byHand: false), "from")
     }
 
-    func testBottomRowHasCommaByReturnAndNoFullStop() {
+    // Bill: "i keep accidentally tapping the comma key ... i don't think i need it on the main keyboard".
+    func testBottomRowHasNoCommaOrFullStop() {
         let row = Dictionary(uniqueKeysWithValues: g.keys.filter { $0.row == 3 }.map { ($0.id, $0) })
-        XCTAssertNil(row["."])
-        XCTAssertTrue(row[","]!.x > row[" "]!.x && row[","]!.x < row["ret"]!.x)
+        XCTAssertNil(row["."]); XCTAssertNil(row[","])
+        XCTAssertEqual(row[" "]!.x + row[" "]!.w + 6, row["ret"]!.x, accuracy: 0.01)   // space reaches return
         XCTAssertTrue(Geometry.of(W, dot: true).keys.contains { $0.id == "." })
-        XCTAssertTrue(Geometry.of(W, globe: true).keys.contains { $0.id == "," })
+        XCTAssertFalse(Geometry.of(W, globe: true).keys.contains { $0.id == "," })
+        XCTAssertTrue(Geometry.of(W, .sym1).keys.contains { $0.out == "," })          // commas live on the 123 page
     }
 
     func testEmojiPanelLaysOutAndHits() {

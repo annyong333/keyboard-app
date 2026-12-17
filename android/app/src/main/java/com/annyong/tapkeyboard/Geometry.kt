@@ -65,17 +65,15 @@ class Geometry private constructor(val W: Float, val layer: Layer, val dot: Bool
             }
         }
         add("del", null, null, Kind.FN, W - side - fnW, 2, fnW, "⌫")
-        // Bottom row: layer switch, space, comma, return. The comma sits by return, well away from the layer switch
-        // (Bill kept hitting 123 when reaching for it); double-space types a full stop, so there's no full-stop key
-        // except in fields where double-space doesn't (see [dot]). Same as the iPhone layout.
+        // Bottom row: layer switch, space, return. No comma key (Bill kept hitting it by accident and types commas from
+        // the 123 page); double-space types a full stop, so there's no full-stop key either, except in fields where
+        // double-space doesn't (see [dot]). Same as the iPhone layout.
         val f2 = keyW * 1.3f
         val retW = keyW * 1.9f
-        val commaW = keyW * 1.3f
         add(if (layer == Layer.LETTERS) "123" else "abc", null, null, Kind.FN, side, 3, f2, if (layer == Layer.LETTERS) "123" else "ABC")
         val spX = side + f2 + gap
         val retX = W - side - retW
-        var x = retX - gap - commaW
-        add(",", null, ",", Kind.SYM, x, 3, commaW, ",")
+        var x = retX
         if (dot) { x -= gap + keyW; add(".", null, ".", Kind.SYM, x, 3, keyW, ".") }
         add(" ", ' ', " ", Kind.SPACE, spX, 3, x - gap - spX, "space")
         add("ret", null, null, Kind.FN, retX, 3, retW, "return")
