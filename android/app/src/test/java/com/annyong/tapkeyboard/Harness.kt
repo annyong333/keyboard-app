@@ -52,7 +52,7 @@ class Harness {
         val unknown = listOf("autocorrected", "autocorrecting", "zoomed", "vibing", "facetimed", "unfriended", "retweeted", "lol", "omg",
             "idk", "lmk", "btw", "tbh", "thx", "pls", "bc", "rn", "ur", "hmm", "tho", "bday", "jk", "np", "ty", "lmao", "sooo", "yesss",
             "hahaha", "hehe", "spotify", "venmo", "doordash", "uber", "netflix", "covid", "airpods", "iphone", "instagram", "youtube",
-            "chipotle", "costco", "texted", "googled", "emojis")
+            "chipotle", "costco", "texted", "googled", "emojis", "smashburger", "earshot", "thumbprint")
         fun clean(words: List<String>) = words.mapNotNull { w -> case(w, w.map { tap(it, r, sd) }) }
         val cCommon = clean(common); val cRare = clean(rare); val cUnknown = clean(unknown)
         val typos = ArrayList<Case>()

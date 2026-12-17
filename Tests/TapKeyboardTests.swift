@@ -117,6 +117,32 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertFalse(Autocorrect.isInflected("mathes", Self.dict))
     }
 
+    // Bill: "Can it learn from the context instead of just saying after one time then never do it again?"
+    func testUndosWeighContext() {
+        var h = Habits()
+        func fix(_ s: String, _ prev: String?) -> String? {
+            let hh = h
+            return Autocorrect.correction(Self.dict, taps(s), p, typed: s, byHand: false) { hh.penalty(prev: prev, typed: s, fix: $0) }
+        }
+        XCTAssertEqual(fix("becuse", "so"), "because")
+        h.undone(prev: "so", typed: "becuse", fix: "because")
+        XCTAssertNil(fix("becuse", "so"))                    // undone after "so": not after "so" again
+        XCTAssertEqual(fix("becuse", "and"), "because")      // one undo elsewhere doesn't stop it
+        h.undone(prev: "well", typed: "becuse", fix: "because"); h.undone(prev: "but", typed: "becuse", fix: "because")
+        XCTAssertNil(fix("becuse", "and"))                   // undone again and again: stops everywhere
+        for _ in 0..<4 { h.kept(prev: "and", typed: "becuse", fix: "because") }
+        XCTAssertEqual(fix("becuse", "and"), "because")      // ...until you keep it often enough
+        var old = Habits(); old.undone(prev: "so", typed: "fo", fix: "of", today: Habits.today() - 120)
+        XCTAssertEqual(old.evidence(prev: "so", typed: "fo", fix: "of"), 0.75, accuracy: 0.01)   // tallies fade
+    }
+
+    func testUnknownWordIsNotSwappedForAPoorFit() {
+        for w in ["smashburger", "earshot"] {
+            XCTAssertNil(Autocorrect.correction(Self.dict, taps(w), p, typed: w, byHand: false), w)
+        }
+        XCTAssertEqual(Autocorrect.correction(Self.dict, taps("frim"), p, typed: "frim", byHand: false), "from")
+    }
+
     func testBottomRowHasCommaByReturnAndNoFullStop() {
         let row = Dictionary(uniqueKeysWithValues: g.keys.filter { $0.row == 3 }.map { ($0.id, $0) })
         XCTAssertNil(row["."])

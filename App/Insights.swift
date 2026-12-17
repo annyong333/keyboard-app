@@ -14,6 +14,8 @@ final class Insights: ObservableObject {
     var corrections: Int { saved?.stats?["corrections"] ?? 0 }
     var undos: Int { saved?.stats?["undos"] ?? 0 }
     var personal: [String] { saved?.personal ?? [] }
+    /// The change log, newest first.
+    var changes: [Change] { (saved?.changes ?? []).reversed() }
 
     struct Day: Identifiable { let id: String; let date: Date; let words: Int; let clean: Double; let learned: Int }
 

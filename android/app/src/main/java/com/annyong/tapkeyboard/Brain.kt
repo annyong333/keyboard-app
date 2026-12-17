@@ -33,6 +33,12 @@ object Brain {
     val keyErrors = IntArray(26)
     /** Keyboard width in dp, to draw the model at the right scale. */
     @Volatile var width = 0f
+    /** What autocorrect has learned from the changes you undid or kept, by context. */
+    val habits = Habits()
+    /** The change log for the Progress tab, oldest first; only the last [LOG_SIZE] are kept. */
+    val changes = ArrayDeque<Change>()
+    private var nextChange = 1
+    const val LOG_SIZE = 200
     private const val RECENT_PER_KEY = 60
     private val DAY_FIELDS = listOf("words", "corrections", "undos", "learned")
 
@@ -61,6 +67,9 @@ object Brain {
                 o.optJSONArray("keyTaps")?.let { a -> if (a.length() == 26) for (i in 0 until 26) keyTaps[i] = a.getInt(i) }
                 o.optJSONArray("keyErrors")?.let { a -> if (a.length() == 26) for (i in 0 until 26) keyErrors[i] = a.getInt(i) }
                 width = o.optDouble("width", 0.0).toFloat()
+                habits.load(o.optJSONObject("habits"))
+                o.optJSONArray("changes")?.let { a -> for (i in 0 until a.length()) runCatching { changes.add(Change.from(a.getJSONObject(i))) } }
+                nextChange = o.optInt("nextChange", (changes.lastOrNull()?.id ?: 0) + 1)
             }
         } catch (e: Exception) { model.reset() }
         Thread {
@@ -122,6 +131,16 @@ object Brain {
         changed()
     }
 
+    /** Start a change-log entry: a word autocorrect changed, you picked from the bar, or you fixed with backspace. */
+    @Synchronized
+    fun logChange(prev: String?, typed: String, shown: String, how: String, fixes: String = ""): Change {
+        val c = Change(nextChange++, System.currentTimeMillis(), prev, typed, shown, how, fixes = fixes)
+        changes.addLast(c)
+        while (changes.size > LOG_SIZE) changes.removeFirst()
+        changed()
+        return c
+    }
+
     @Synchronized
     fun learned(n: Int) { if (n > 0) { count("learned", n); unsaved += n; if (unsaved >= 40) save() } }
 
@@ -144,6 +163,9 @@ object Brain {
             .put("keyTaps", JSONArray(keyTaps.toList()))
             .put("keyErrors", JSONArray(keyErrors.toList()))
             .put("width", width.toDouble())
+            .put("habits", habits.toJson())
+            .put("changes", JSONArray().apply { for (c in changes) put(c.toJson()) })
+            .put("nextChange", nextChange)
         val tmp = File(file.parentFile, "brain.json.tmp")
         tmp.writeText(o.toString())
         tmp.renameTo(file)
@@ -154,6 +176,7 @@ object Brain {
         model.reset()
         stats.edit().clear().apply()
         days.clear(); recent.clear(); keyTaps.fill(0); keyErrors.fill(0)
+        habits.clear(); changes.clear()
         save()
     }
 }

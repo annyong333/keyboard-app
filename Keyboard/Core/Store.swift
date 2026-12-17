@@ -15,6 +15,8 @@ struct Saved: Codable {
     var keyErrors: [Int]? = nil                // times a letter was mistyped (found when autocorrect fixed a word)
     var width: Double? = nil                   // keyboard width in points, to draw the model at the right scale
     var savedAt: Date? = nil
+    var habits: Habits? = nil                  // what autocorrect learned from the changes you undid or kept
+    var changes: [Change]? = nil               // the change log, oldest first
 }
 
 struct DayStats: Codable { var words = 0, corrections = 0, undos = 0, learned = 0 }

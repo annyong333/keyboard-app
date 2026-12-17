@@ -107,6 +107,30 @@ class AutocorrectTest {
         assertFalse(Autocorrect.isInflected("mathes", dict))
     }
 
+    // Bill: "Can it learn from the context instead of just saying after one time then never do it again?"
+    @Test fun undosWeighContext() {
+        val h = Habits()
+        fun fix(s: String, prev: String?) = Autocorrect.correction(dict, taps(s), p, s, false) { h.penalty(prev, s, it) }
+        assertEquals("because", fix("becuse", "so"))
+        h.undone("so", "becuse", "because")
+        assertEquals(null, fix("becuse", "so"))               // undone after "so": not after "so" again
+        assertEquals("because", fix("becuse", "and"))         // one undo elsewhere doesn't stop it
+        h.undone("well", "becuse", "because"); h.undone("but", "becuse", "because")
+        assertEquals(null, fix("becuse", "and"))              // undone again and again: stops everywhere
+        repeat(4) { h.kept("and", "becuse", "because") }
+        assertEquals("because", fix("becuse", "and"))         // ...until you keep it often enough
+        // Tallies fade: an undo four months ago counts a quarter as much.
+        val old = Habits(); old.undone("so", "fo", "of", today = Habits.today() - 120)
+        assertEquals(0.75, old.evidence("so", "fo", "of"), 0.01)
+        val back = Habits(); back.load(org.json.JSONObject(h.toJson().toString()))
+        assertEquals(h.evidence("and", "becuse", "because"), back.evidence("and", "becuse", "because"), 1e-9)
+    }
+
+    @Test fun unknownWordIsNotSwappedForAPoorFit() {
+        for (w in listOf("smashburger", "earshot")) assertEquals(w, null, Autocorrect.correction(dict, taps(w), p, w, false))
+        assertEquals("from", Autocorrect.correction(dict, taps("frim"), p, "frim", false))
+    }
+
     @Test fun bottomRowHasCommaByReturnAndNoFullStop() {
         val row = g.keys.filter { it.row == 3 }.associateBy { it.id }
         assertFalse("." in row)
