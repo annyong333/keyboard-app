@@ -46,6 +46,10 @@ enum Contractions {
     ]
 
     /// The spelling of a dictionary word, given the word before it (nil at the start of a sentence).
+    /// Ends of contractions and of numbers ("I'll", "3rd"): pieces the keyboard once mistook for whole words.
+    /// They never join your dictionary, since "th" there would stop "th" being fixed to "the".
+    static let fragments: Set<String> = ["ll", "ve", "re", "nt", "st", "nd", "rd", "th", "s", "t", "d", "m"]
+
     static func spell(_ w: String, prev: String?) -> String {
         if let s = always[w] { return s }
         if let c = contextual[w], prev == nil || c.after.contains(prev!) { return c.form }

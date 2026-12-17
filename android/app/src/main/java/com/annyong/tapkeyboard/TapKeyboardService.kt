@@ -19,6 +19,8 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         val taps: List<Tap>, val typed: String, val shown: String, val sep: String, val corrected: Boolean,
         /** What backspace puts back: what you typed, with its apostrophe if it needs one ("im" → "I'm"). */
         val revertTo: String,
+        /** Taps you backspaced over and retyped as another letter: the tap and the letter you meant. */
+        val fixes: List<Pair<Tap, Char>> = emptyList(),
     ) {
         var canRevert = corrected
         var reverted = false
@@ -28,6 +30,8 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     private var view: KeyboardView? = null
     private val cur = StringBuilder()          // the word being typed, as shown (with capitals)
     private val curTaps = ArrayList<Tap>()
+    private val undone = HashMap<Int, Pair<Tap, Char>>()     // taps you backspaced over in this word, by position
+    private val curFixes = ArrayList<Pair<Tap, Char>>()     // ...and the letter you retyped in their place
     private var glued = false                  // the word started right after a letter or number, so it's only part of a word
     private val recent = ArrayList<Word>()
     private var justSpaced = false             // last thing typed was the space after a word
@@ -72,7 +76,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
 
     override fun onStartInput(attr: EditorInfo, restarting: Boolean) {
         super.onStartInput(attr, restarting)
-        cur.clear(); curTaps.clear(); justSpaced = false
+        cur.clear(); curTaps.clear(); undone.clear(); curFixes.clear(); justSpaced = false
         recent.forEach { it.canRevert = false }
         val cls = attr.inputType and InputType.TYPE_MASK_CLASS
         val variation = attr.inputType and InputType.TYPE_MASK_VARIATION
@@ -113,7 +117,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         // The cursor moved away from the word being typed (you tapped elsewhere in the text): let it go as typed.
         if (cur.isNotEmpty() && (candidatesStart < 0 || newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
             currentInputConnection?.finishComposingText()
-            cur.clear(); curTaps.clear()
+            cur.clear(); curTaps.clear(); undone.clear(); curFixes.clear()
             recent.forEach { it.canRevert = false }
             refresh()
         }
@@ -146,6 +150,8 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 recent.forEach { it.canRevert = false }
                 if (rawField) { ic.commitText(c.toString(), 1); refresh(); return }
                 if (cur.isEmpty()) glued = Autocorrect.continuesWord(ic.getTextBeforeCursor(2, 0))
+                // Retyping a letter you just backspaced over: the old tap was meant for this letter.
+                undone.remove(cur.length)?.let { (old, was) -> if (k.ch != was) curFixes.add(old to k.ch!!) }
                 cur.append(c); curTaps.add(tap)
                 ic.setComposingText(cur, 1)
             }
@@ -233,10 +239,13 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         val ic = currentInputConnection ?: return
         justSpaced = false
         if (cur.isNotEmpty()) {
-            cur.deleteCharAt(cur.length - 1); curTaps.removeAt(curTaps.size - 1)
+            val i = cur.length - 1
+            undone[i] = curTaps[i] to cur[i].lowercaseChar()
+            cur.deleteCharAt(i); curTaps.removeAt(i)
             if (cur.isEmpty()) ic.commitText("", 1) else ic.setComposingText(cur, 1)
             return
         }
+        undone.clear()   // deleting past the start of the word: what comes next is a new word, not a retyped letter
         val w = recent.lastOrNull()
         if (w != null && w.canRevert) {
             val inserted = w.shown + w.sep
@@ -251,6 +260,23 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
             }
         }
         w?.canRevert = false
+        // Backspacing over the space or punctuation after the word you just typed picks that word up again, so the
+        // fix you make next ("thing," → "things") is learned like one made while typing it.
+        if (w != null && !w.settled && !w.reverted && w.sep.isNotEmpty() && w.shown.length == w.taps.size &&
+            w.shown.all { it.isLetter() } && ic.getSelectedText(0).isNullOrEmpty() &&
+            ic.getTextBeforeCursor(w.shown.length + w.sep.length, 0)?.toString() == w.shown + w.sep) {
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(w.sep.length, 0)
+            ic.deleteSurroundingText(w.shown.length, 0)
+            ic.setComposingText(w.shown, 1)
+            ic.endBatchEdit()
+            recent.removeAt(recent.size - 1)
+            cur.clear(); cur.append(w.shown); curTaps.clear(); curTaps.addAll(w.taps)
+            curFixes.clear(); curFixes.addAll(w.fixes); undone.clear(); glued = false
+            Brain.count("words", -1)
+            if (w.corrected) Brain.count("corrections", -1)
+            return
+        }
         val sel = ic.getSelectedText(0)
         if (!sel.isNullOrEmpty()) ic.commitText("", 1) else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
         autoCaps()
@@ -314,8 +340,8 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         if (corrected) { Brain.count("corrections"); Brain.noteMistyped(typed, shown) }
         Brain.count("words")
         ic.commitText(shown + sep, 1)
-        recent.add(Word(ArrayList(curTaps), typed, shown, sep, corrected, revertTo))
-        cur.clear(); curTaps.clear()
+        recent.add(Word(ArrayList(curTaps), typed, shown, sep, corrected, revertTo, ArrayList(curFixes)))
+        cur.clear(); curTaps.clear(); undone.clear(); curFixes.clear()
         justSpaced = sep == " "
         settle(1)
     }
@@ -345,6 +371,17 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
                 model.learn(TapModel.ALPHA.indexOf(ch), o[0], o[1], model.params(g))
                 Brain.noteTap(ch, (o[0] / g.px).toFloat(), (o[1] / g.py).toFloat())
                 Brain.width = t.w
+                n++
+            }
+            // Your own fixes: each tap you backspaced over teaches the key you meant. These are the taps a plain
+            // keyboard gets wrong, so they're the most useful ones to learn from.
+            for ((t, ch) in w.fixes) {
+                if (ch !in target || Autocorrect.far(t, ch)) continue
+                val g = Geometry.of(t.w)
+                val o = Geometry.offsetTo(g.byCh[ch]!!, t.x, t.y)
+                model.learn(TapModel.ALPHA.indexOf(ch), o[0], o[1], model.params(g))
+                Brain.noteTap(ch, (o[0] / g.px).toFloat(), (o[1] / g.py).toFloat())
+                Brain.noteMissed(ch)
                 n++
             }
         }

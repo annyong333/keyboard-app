@@ -10,10 +10,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         let taps: [Tap], typed: String, shown: String, sep: String, corrected: Bool
         /// What backspace puts back: what you typed, with its apostrophe if it needs one ("im" → "I'm").
         let revertTo: String
+        /// Taps you backspaced over and retyped as another letter: the tap and the letter you meant.
+        let fixes: [(Tap, Character)]
         var canRevert: Bool, reverted = false, settled = false
-        init(taps: [Tap], typed: String, shown: String, sep: String, corrected: Bool, revertTo: String) {
+        init(taps: [Tap], typed: String, shown: String, sep: String, corrected: Bool, revertTo: String, fixes: [(Tap, Character)]) {
             self.taps = taps; self.typed = typed; self.shown = shown; self.sep = sep; self.corrected = corrected
-            self.revertTo = revertTo; canRevert = corrected
+            self.revertTo = revertTo; self.fixes = fixes; canRevert = corrected
         }
     }
 
@@ -21,6 +23,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     private let kv = KeyboardView()
     private var cur = ""                 // the word being typed, as shown (with capitals)
     private var curTaps: [Tap] = []
+    private var undone: [Int: (Tap, Character)] = [:]   // taps you backspaced over in this word, by position
+    private var curFixes: [(Tap, Character)] = []       // ...and the letter you retyped in their place
     private var glued = false            // the word started right after a letter or number, so it's only part of a word
     private var recent: [Word] = []
     private var justSpaced = false
@@ -115,7 +119,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         let tail = String(before.reversed().prefix { $0.isLetter || $0 == "'" || $0 == "’" }.reversed())
         let lagging = !tail.isEmpty && cur.hasPrefix(tail)   // some apps report the text a beat late
         if !cur.isEmpty && !before.hasSuffix(cur) && !lagging {
-            cur = ""; curTaps = []
+            cur = ""; curTaps = []; undone = [:]; curFixes = []
             recent.forEach { $0.canRevert = false }
         }
         if cur.isEmpty { autoCaps() }
@@ -123,7 +127,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     }
 
     private func startField() {
-        cur = ""; curTaps = []; justSpaced = false
+        cur = ""; curTaps = []; undone = [:]; curFixes = []; justSpaced = false
         recent.forEach { $0.canRevert = false }
         switch textDocumentProxy.keyboardType ?? .default {
         case .numberPad, .phonePad, .decimalPad, .asciiCapableNumberPad, .numbersAndPunctuation: layer = .sym1
@@ -161,6 +165,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             recent.forEach { $0.canRevert = false }
             if cur.isEmpty { glued = Autocorrect.continuesWord(proxy.documentContextBeforeInput ?? "") }
             proxy.insertText(s)
+            // Retyping a letter you just backspaced over: the old tap was meant for this letter.
+            if let u = undone.removeValue(forKey: cur.count), let now = k.ch, now != u.1 { curFixes.append((u.0, now)) }
             cur += s; curTaps.append(tap)
         case .space:
             if layer == .sym1 || layer == .sym2 { layer = .letters }   // space ends a run of symbols, like Apple's keyboard
@@ -276,10 +282,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         let proxy = textDocumentProxy
         justSpaced = false
         if !cur.isEmpty {
+            let i = cur.count - 1
+            if let c = cur.last?.lowercased().first { undone[i] = (curTaps[i], c) }
             cur.removeLast(); curTaps.removeLast()
             proxy.deleteBackward()
             return
         }
+        undone = [:]   // deleting past the start of the word: what comes next is a new word, not a retyped letter
         if let w = recent.last, w.canRevert {
             let inserted = w.shown + w.sep
             if (proxy.documentContextBeforeInput ?? "").hasSuffix(inserted) {
@@ -293,6 +302,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             }
         }
         recent.last?.canRevert = false
+        // Backspacing over the space or punctuation after the word you just typed picks that word up again, so the
+        // fix you make next ("thing," → "things") is learned like one made while typing it.
+        if let w = recent.last, !w.settled, !w.reverted, !w.sep.isEmpty, w.shown.count == w.taps.count,
+           w.shown.allSatisfy({ $0.isLetter }), (proxy.documentContextBeforeInput ?? "").hasSuffix(w.shown + w.sep) {
+            for _ in 0..<w.sep.count { proxy.deleteBackward() }
+            recent.removeLast()
+            cur = w.shown; curTaps = w.taps; curFixes = w.fixes; undone = [:]; glued = false
+            brain.count("words", by: -1)
+            if w.corrected { brain.count("corrections", by: -1) }
+            return
+        }
         proxy.deleteBackward()
         autoCaps()
     }
@@ -361,8 +381,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         } else {
             proxy.insertText(sep)
         }
-        recent.append(Word(taps: curTaps, typed: typed, shown: shown, sep: sep, corrected: corrected, revertTo: revertTo))
-        cur = ""; curTaps = []
+        recent.append(Word(taps: curTaps, typed: typed, shown: shown, sep: sep, corrected: corrected, revertTo: revertTo, fixes: curFixes))
+        cur = ""; curTaps = []; undone = [:]; curFixes = []
         justSpaced = sep == " "
         settle(keep: 1)
     }
@@ -389,6 +409,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
                 model.learn(LetterPairs.index[ch]!, o.dx, o.dy, model.params(g))
                 brain.noteTap(ch, o.dx / g.px, o.dy / g.py)
                 brain.width = t.w
+                n += 1
+            }
+            // Your own fixes: each tap you backspaced over teaches the key you meant. These are the taps a plain
+            // keyboard gets wrong, so they're the most useful ones to learn from.
+            for (t, ch) in w.fixes where chars.contains(ch) && !Autocorrect.far(t, ch) {
+                let g = Geometry.of(t.w), o = Geometry.offset(g.byCh[ch]!, t.x, t.y)
+                model.learn(LetterPairs.index[ch]!, o.dx, o.dy, model.params(g))
+                brain.noteTap(ch, o.dx / g.px, o.dy / g.py)
+                brain.noteMissed(ch)
                 n += 1
             }
         }

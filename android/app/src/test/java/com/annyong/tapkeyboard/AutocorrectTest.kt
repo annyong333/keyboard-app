@@ -71,6 +71,12 @@ class AutocorrectTest {
         assertEquals("I'd", Contractions.spell("id", "so"))
     }
 
+    // Bill's dictionary had picked up "ll", "rd", "st", "th" from before those were handled; "th" there stops "the" fixes.
+    @Test fun wordFragmentsNeverJoinTheDictionary() {
+        for (w in listOf("ll", "rd", "st", "th")) assertTrue(w in Contractions.FRAGMENTS)
+        assertFalse("lol" in Contractions.FRAGMENTS)
+    }
+
     @Test fun endOfAContractionIsLeftAlone() {
         assertTrue(Autocorrect.continuesWord("I'"))
         assertTrue(Autocorrect.continuesWord("I’"))

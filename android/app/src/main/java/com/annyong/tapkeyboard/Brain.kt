@@ -48,7 +48,7 @@ object Brain {
             if (file.exists()) {
                 val o = JSONObject(file.readText())
                 model.load(o.getJSONObject("model"))
-                o.optJSONArray("personal")?.let { a -> for (i in 0 until a.length()) personal.add(a.getString(i)) }
+                o.optJSONArray("personal")?.let { a -> for (i in 0 until a.length()) a.getString(i).let { if (it !in Contractions.FRAGMENTS) personal.add(it) } }
                 o.optJSONObject("kept")?.let { k -> for (w in k.keys()) kept[w] = k.getInt(w) }
                 o.optJSONObject("days")?.let { ds -> for (k in ds.keys()) { val a = ds.getJSONArray(k); days[k] = IntArray(4) { a.optInt(it) } } }
                 o.optJSONObject("recent")?.let { r ->
@@ -96,6 +96,13 @@ object Brain {
         while (q.size > RECENT_PER_KEY) q.removeFirst()
     }
 
+    /** You fixed a tap on this letter yourself, with backspace. */
+    @Synchronized
+    fun noteMissed(c: Char) {
+        val i = c - 'a'
+        if (i in 0 until 26) { keyErrors[i]++; count("handFixes") }
+    }
+
     /** Autocorrect fixed a word: the letters you meant but missed. */
     @Synchronized
     fun noteMistyped(typed: String, meant: String) {
@@ -108,7 +115,7 @@ object Brain {
     /** You undid a correction to keep this word. */
     @Synchronized
     fun keptWord(w: String) {
-        if (!Regex("[a-z]{2,}").matches(w) || dict?.has(w) == true) return
+        if (!Regex("[a-z]{2,}").matches(w) || w in Contractions.FRAGMENTS || dict?.has(w) == true) return
         val n = (kept[w] ?: 0) + 1
         kept[w] = n
         if (n >= 2) { personal.add(w); kept.remove(w); dict?.addPersonal(w) }

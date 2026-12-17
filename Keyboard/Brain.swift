@@ -34,7 +34,7 @@ final class Brain {
         let shared = Store.load(Store.groupFile), local = Store.load(localFile)
         let s = [shared, local].compactMap { $0 }.max { ($0.savedAt ?? .distantPast) < ($1.savedAt ?? .distantPast) }
         if let s {
-            model.state = s.model; personal = s.personal; kept = s.kept
+            model.state = s.model; personal = s.personal.filter { !Contractions.fragments.contains($0) }; kept = s.kept
             stats = s.stats ?? [:]; days = s.days ?? [:]; recent = s.recent ?? [:]
             if let t = s.keyTaps, t.count == 26 { keyTaps = t }
             if let e = s.keyErrors, e.count == 26 { keyErrors = e }
@@ -84,7 +84,7 @@ final class Brain {
 
     /// You undid a correction to keep this word; at 2 it joins your dictionary.
     func keptWord(_ w: String) {
-        guard w.count >= 2, w.allSatisfy({ $0 >= "a" && $0 <= "z" }), dict?.has(w) != true else { return }
+        guard w.count >= 2, !Contractions.fragments.contains(w), w.allSatisfy({ $0 >= "a" && $0 <= "z" }), dict?.has(w) != true else { return }
         let n = (kept[w] ?? 0) + 1
         kept[w] = n
         if n >= 2 { kept[w] = nil; if !personal.contains(w) { personal.append(w) }; dict?.addPersonal(w) }
@@ -106,6 +106,12 @@ final class Brain {
         let t = Array(typed.lowercased()), m = Array(meant.lowercased())
         guard t.count == m.count else { return }
         for (a, b) in zip(t, m) where a != b { if let i = LetterPairs.index[b], i < 26 { keyErrors[i] += 1 } }
+    }
+
+    /// You fixed a tap on this letter yourself, with backspace.
+    func noteMissed(_ c: Character) {
+        guard let i = LetterPairs.index[c], i < 26 else { return }
+        keyErrors[i] += 1; count("handFixes")
     }
 
     func learned(_ n: Int) { guard n > 0 else { return }; count("learned", by: n); unsaved += n; if unsaved >= 40 { save() } }

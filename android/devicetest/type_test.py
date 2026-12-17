@@ -110,6 +110,14 @@ clear()
 for c in "dont ": tap(c)
 check("contraction gets its apostrophe", text(), "Don't ")
 shot("4-dont")
+# 6. Backspacing over the comma after a word picks the word up again, so you can finish it ("thing," -> "things").
+clear()
+for c in "thing,<s ": tap(c)
+check("backspace into the last word to fix it", text(), "Things ")
+# 7. A letter fixed with backspace while typing (the keyboard learns from this fix).
+clear()
+for c in "thinf<g ": tap(c)
+check("letter fixed with backspace", text(), "Thing ")
 for c in "the ": tap(c)
 
 # Learning: close the keyboard, open the app's Progress tab, and read its "taps learned" number.
