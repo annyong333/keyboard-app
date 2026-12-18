@@ -1,11 +1,25 @@
 package com.annyong.tapkeyboard
 
 import android.inputmethodservice.InputMethodService
+import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.text.InputType
+import android.util.Size
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InlineSuggestionsRequest
+import android.view.inputmethod.InlineSuggestionsResponse
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.inline.InlinePresentationSpec
+import androidx.annotation.RequiresApi
+import androidx.autofill.inline.UiVersions
+import androidx.autofill.inline.v1.InlineSuggestionUi
 
 /**
  * The keyboard. Each tap is read using the key zones it has learned from you. Tapping space (or punctuation)
@@ -80,12 +94,66 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
 
     override fun onCreate() { super.onCreate(); Brain.start(this) }
 
-    override fun onCreateInputView(): View = KeyboardView(this, this).also { view = it }
+    /** Password-manager buttons (1Password, Google and the like) shown in the bar on login boxes, Android 11 and up. */
+    private var autofill: LinearLayout? = null
+    private var autofillBar: View? = null
+
+    override fun onCreateInputView(): View {
+        val kv = KeyboardView(this, this).also { view = it }
+        val d = resources.displayMetrics.density
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val bar = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = View.GONE
+            addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        autofill = row; autofillBar = bar
+        return FrameLayout(this).apply {
+            addView(kv)
+            // Over the middle of the suggestion bar, between the thumbprint and emoji buttons.
+            addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (44 * d).toInt(), Gravity.TOP).apply {
+                leftMargin = (44 * d).toInt(); rightMargin = (44 * d).toInt()
+            })
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest {
+        val d = resources.displayMetrics.density
+        val styles = UiVersions.newStylesBuilder().addStyle(InlineSuggestionUi.newStyleBuilder().build()).build()
+        val spec = InlinePresentationSpec.Builder(Size((60 * d).toInt(), (32 * d).toInt()), Size((260 * d).toInt(), (40 * d).toInt()))
+            .setStyle(styles).build()
+        return InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(4).build()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
+        val row = autofill ?: return false
+        row.removeAllViews()
+        val d = resources.displayMetrics.density
+        val wrap = Size(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        for (s in response.inlineSuggestions) {
+            s.inflate(this, wrap, mainExecutor) { v ->
+                if (v != null) row.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { marginStart = (4 * d).toInt(); marginEnd = (4 * d).toInt() })
+                showAutofill()
+            }
+        }
+        showAutofill()
+        return true
+    }
+
+    /** The password buttons show while nothing is being typed, in place of the (then empty) suggestions. */
+    private fun showAutofill() {
+        val on = (autofill?.childCount ?: 0) > 0 && cur.isEmpty() && recent.lastOrNull()?.canRevert != true
+        autofillBar?.visibility = if (on) View.VISIBLE else View.GONE
+    }
 
     override fun onStartInput(attr: EditorInfo, restarting: Boolean) {
         super.onStartInput(attr, restarting)
         cur.clear(); curTaps.clear(); undone.clear(); curFixes.clear(); resumed = null; justSpaced = false
         recent.forEach { it.canRevert = false }
+        if (!restarting) autofill?.removeAllViews()
         val cls = attr.inputType and InputType.TYPE_MASK_CLASS
         val variation = attr.inputType and InputType.TYPE_MASK_VARIATION
         rawField = attr.inputType == InputType.TYPE_NULL
@@ -489,6 +557,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
             recent.lastOrNull()?.canRevert == true -> listOf(StripItem("“${recent.last().typed}”"))
             else -> emptyList()
         }
+        showAutofill()
         view?.invalidate()
     }
 }

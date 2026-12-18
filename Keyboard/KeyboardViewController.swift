@@ -87,6 +87,18 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         }
     }
 
+    /// A username, email or one-time-code box, where a password manager could fill it in. iOS only lets its own
+    /// keyboard show AutoFill (with 1Password and saved passwords), so the bar offers a button that switches to it.
+    private var loginField: Bool {
+        let p = textDocumentProxy
+        if p.keyboardType == .emailAddress { return true }
+        let t: UITextContentType? = p.textContentType ?? nil
+        guard let type = t else { return false }
+        return [.username, .password, .newPassword, .oneTimeCode, .emailAddress].contains(type)
+    }
+    /// The bar is showing the passwords button.
+    private var showingPasswords = false
+
     private var wordFeatures: Bool {
         let p = textDocumentProxy
         if p.isSecureTextEntry == true || p.autocorrectionType == .no { return false }
@@ -481,7 +493,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     func onStrip(_ i: Int) {
         guard i < strip.count else { return }
         if cur.isEmpty {
-            // The only thing shown with no word in progress is the undo for the last correction.
+            // Login box: hand over to Apple's keyboard, whose AutoFill bar offers 1Password and saved passwords.
+            if showingPasswords { advanceToNextInputMode(); return }
+            // Otherwise the only thing shown with no word in progress is the undo for the last correction.
             if recent.last?.canRevert == true { delete() }
             refresh(); return
         }
@@ -517,6 +531,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     }
 
     private func refresh() {
+        showingPasswords = false
         if let h = hint, cur.isEmpty {
             strip = [StripItem(text: h, main: true, wide: true)]
         } else if !cur.isEmpty {
@@ -542,6 +557,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             strip = [StripItem(text: "“\(typed)”")] + items
         } else if let w = recent.last, w.canRevert {
             strip = [StripItem(text: "“\(w.typed)”")]
+        } else if loginField && textDocumentProxy.documentContextBeforeInput?.isEmpty != false {
+            strip = [StripItem(text: "🔑  Passwords (1Password)", main: true, wide: true)]
+            showingPasswords = true
         } else {
             strip = []
         }

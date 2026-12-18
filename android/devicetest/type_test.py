@@ -141,13 +141,22 @@ texts = [n.get("text") or "" for n in dump().iter("node") if n.get("text")]
 print("progress screen:", texts[:12])
 learned = texts[texts.index("taps learned") - 1] if "taps learned" in texts else "0"
 check("it learned from the words typed", int(learned.replace(",", "") or 0) > 0, True)
-# Scroll down until the change log is on screen (screens differ in size).
-found = False
-for _ in range(8):
-    texts = [n.get("text") or "" for n in dump().iter("node") if n.get("text")]
+# The change log is hidden until you check it's you (the emulator has no screen lock, so one tap shows it).
+# Scroll down to its button, tap it, then scroll until the log is on screen (screens differ in size).
+found = shown = leaked = False
+for _ in range(10):
+    nodes = [n for n in dump().iter("node") if n.get("text")]
+    texts = [n.get("text") for n in nodes]
+    if not shown:
+        if any(t.lower().startswith("frim → from") for t in texts): leaked = True
+        b = next((n for n in nodes if n.get("text") == "Show what it learned"), None)
+        if b is not None:
+            x0, y0, x1, y1 = bounds(b); adb("shell", "input", "tap", str((x0 + x1)//2), str((y0 + y1)//2)); time.sleep(1.5)
+            shown = True; continue
     if any(t.lower().startswith("frim → from") and "undone" in t for t in texts): found = True; break
     adb("shell", "input", "swipe", str(sw // 2), str(sh * 3 // 4), str(sw // 2), str(sh // 4), "300"); time.sleep(1)
 shot("5b-progress-log")
+check("change log hidden until you ask", leaked or not shown, False)
 check("change log shows the undone correction", found, True)
 # The other tabs open without crashing.
 for name, tab in (("6-practice", "1"), ("7-settings", "2")):

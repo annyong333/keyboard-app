@@ -1,7 +1,12 @@
 package com.annyong.tapkeyboard
 
+import android.app.KeyguardManager
 import android.content.Intent
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.provider.Settings
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
@@ -9,6 +14,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -103,6 +109,36 @@ class MainActivity : ComponentActivity() {
     /** Bumped whenever the app comes back to the front, so the screens re-read what the keyboard recorded. */
     private var version by mutableIntStateOf(0)
 
+    /** The change log and learned words show real words you typed, so they stay hidden until the phone's fingerprint,
+     *  face or screen lock says it's you, and hide again when the app leaves the screen. */
+    private var unlocked by mutableStateOf(false)
+    private var checking = false   // the lock screen is up (which takes the app off screen; that mustn't hide them again)
+    private val confirm = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        checking = false; if (it.resultCode == RESULT_OK) unlocked = true
+    }
+
+    private fun unlock() {
+        val km = getSystemService(KeyguardManager::class.java)
+        if (km == null || !km.isDeviceSecure) { unlocked = true; return }   // no screen lock: nothing to check against
+        val title = "Show what Thumbprint learned"
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            val i = km.createConfirmDeviceCredentialIntent(title, null)
+            if (i == null) unlocked = true else { checking = true; confirm.launch(i) }
+            return
+        }
+        val b = BiometricPrompt.Builder(this).setTitle(title).setSubtitle("The words you typed and what it learned from them")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+            b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+        else @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
+        checking = true
+        b.build().authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) { checking = false; unlocked = true }
+            override fun onAuthenticationError(code: Int, msg: CharSequence?) { checking = false }
+        })
+    }
+
+    override fun onStop() { super.onStop(); if (!checking) unlocked = false }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()   // lets the screens know when the keyboard is up (to hide the tab bar, like the iPhone app)
         super.onCreate(savedInstanceState)
@@ -122,7 +158,7 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.padding(pad).imePadding().fillMaxSize()) {
                         val v = version
                         when (tab) {
-                            TAB_PROGRESS -> ProgressScreen(v)
+                            TAB_PROGRESS -> ProgressScreen(v, unlocked, ::unlock)
                             TAB_PRACTICE -> PracticeScreen(practice)
                             else -> SettingsScreen(v) { version++ }
                         }
@@ -199,7 +235,7 @@ private fun DrawScope.drawLabel(tm: TextMeasurer, s: String, at: Offset, color: 
 // ---------- Progress ----------
 
 @Composable
-private fun ProgressScreen(version: Int) {
+private fun ProgressScreen(version: Int, unlocked: Boolean, unlock: () -> Unit) {
     val ctx = LocalContext.current
     val keys = remember(version) { Insights.keys }
     val problems = remember(version) { Insights.problemKeys(keys) }
@@ -240,7 +276,12 @@ private fun ProgressScreen(version: Int) {
             }
         }
         val changes = remember(version) { Insights.changes }
-        if (changes.isNotEmpty()) section("Recent changes",
+        val personal = Insights.personal
+        if (!unlocked && (changes.isNotEmpty() || personal.isNotEmpty())) section("What it learned from your typing",
+            footer = "The words autocorrect changed, the fixes you made, and the words it added to your dictionary. Hidden until you check it's you.") {
+            Button(onClick = unlock) { Text("Show what it learned") }
+        }
+        if (unlocked && changes.isNotEmpty()) section("Recent changes",
             footer = "Words autocorrect changed, you picked from the suggestions, or fixed with backspace, and what Thumbprint learned from each. Kept only on this phone, and not in password, email or web-address boxes.") {
             for (c in changes.take(50)) {
                 val (title, detail) = Insights.describe(c)
@@ -250,8 +291,7 @@ private fun ProgressScreen(version: Int) {
                 }
             }
         }
-        val personal = Insights.personal
-        if (personal.isNotEmpty()) section("Words it added to your dictionary",
+        if (unlocked && personal.isNotEmpty()) section("Words it added to your dictionary",
             footer = "Words you kept by undoing a correction twice. Autocorrect leaves them alone now.") {
             Text(personal.sorted().joinToString(", "))
         }

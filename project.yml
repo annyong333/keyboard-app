@@ -30,6 +30,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiresFullScreen: true   # portrait only; without this Apple wants every orientation for iPad multitasking
         ITSAppUsesNonExemptEncryption: false
+        NSFaceIDUsageDescription: Face ID keeps the words you typed, and what Thumbprint learned from them, hidden until you ask to see them.
         CFBundleURLTypes:   # thumbprint://settings, opened by the keyboard's thumbprint button
           - CFBundleURLName: com.billroth.tapkeyboard
             CFBundleURLSchemes: [thumbprint]
