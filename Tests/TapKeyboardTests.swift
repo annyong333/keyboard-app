@@ -168,6 +168,11 @@ final class TapKeyboardTests: XCTestCase {
         for _ in 0..<10 { _ = Autocorrect.suggest(Self.dict, t, pp, k: 3) }
         let each = Date().timeIntervalSince(start) / 10
         print("suggest took \(Int(each * 1000)) ms")
+        // 50 ms on an Apple-silicon Mac (a phone is faster still); GitHub's Intel Macs run the simulator a few times slower.
+        #if arch(x86_64)
+        XCTAssertLessThan(each, 0.25)
+        #else
         XCTAssertLessThan(each, 0.05)
+        #endif
     }
 }

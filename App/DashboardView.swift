@@ -1,9 +1,14 @@
 import Charts
+import LocalAuthentication
 import SwiftUI
 
 /// How you're doing: what the keyboard has learned about your taps, how your accuracy is changing, and what's left.
 struct DashboardView: View {
     @ObservedObject var insights: Insights
+    @Environment(\.scenePhase) private var phase
+    /// The change log and learned words show real words you typed, so they stay hidden until Face ID (or the
+    /// passcode) says it's you, and hide again whenever the app goes into the background.
+    @State private var unlocked = false
 
     var body: some View {
         NavigationStack {
@@ -21,11 +26,16 @@ struct DashboardView: View {
                     heatmap
                     if !insights.problemKeys.isEmpty { problems }
                     if !insights.adjusted.isEmpty { adjusted }
-                    if !insights.changes.isEmpty { changeLog }
-                    if !insights.personal.isEmpty { personalWords }
+                    if !insights.changes.isEmpty || !insights.personal.isEmpty {
+                        if unlocked {
+                            if !insights.changes.isEmpty { changeLog }
+                            if !insights.personal.isEmpty { personalWords }
+                        } else { locked }
+                    }
                 }
             }
             .navigationTitle("Progress")
+            .onChange(of: phase) { p in if p != .active { unlocked = false } }
             .refreshable { insights.reload() }
         }
     }
@@ -108,6 +118,24 @@ struct DashboardView: View {
                 }
             }
         } header: { Text("What it has adjusted") }
+    }
+
+    private var locked: some View {
+        Section {
+            Button { unlock() } label: { Label("Show what it learned", systemImage: "faceid") }
+        } header: { Text("What it learned from your typing") } footer: {
+            Text("The words autocorrect changed, the fixes you made, and the words it added to your dictionary. Hidden until you check it's you.")
+        }
+    }
+
+    private func unlock() {
+        let ctx = LAContext()
+        var err: NSError?
+        // Face ID, falling back to the phone's passcode. A phone with no passcode at all has nothing to check.
+        guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else { unlocked = true; return }
+        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Show what Thumbprint learned from your typing") { ok, _ in
+            DispatchQueue.main.async { if ok { unlocked = true } }
+        }
     }
 
     private var changeLog: some View {
