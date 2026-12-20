@@ -126,6 +126,19 @@ class AutocorrectTest {
         assertEquals(h.evidence("and", "becuse", "because"), back.evidence("and", "becuse", "because"), 1e-9)
     }
 
+    // Bill: "Mathys" (Mathys Tel) kept becoming "maths". Kept once, it's left alone; fixed by hand, it's taken back out.
+    @Test fun keptNameIsLeftAloneUntilTakenBack() {
+        val d = Dictionary(File("src/main/assets/dictionary.json").readText())
+        fun fix(w: String) = Autocorrect.correction(d, taps(w), p, w, false)
+        assertEquals("maths", fix("mathys"))
+        d.addPersonal("mathys")
+        assertEquals(null, fix("mathys"))
+        d.removePersonal("mathys")
+        assertEquals("maths", fix("mathys"))
+        d.removePersonal("maths")                     // a real dictionary word is never taken out
+        assertTrue(d.has("maths"))
+    }
+
     @Test fun unknownWordIsNotSwappedForAPoorFit() {
         for (w in listOf("smashburger", "earshot")) assertEquals(w, null, Autocorrect.correction(dict, taps(w), p, w, false))
         assertEquals("from", Autocorrect.correction(dict, taps("frim"), p, "frim", false))

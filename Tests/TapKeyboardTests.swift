@@ -118,6 +118,20 @@ final class TapKeyboardTests: XCTestCase {
     }
 
     // Bill: "Can it learn from the context instead of just saying after one time then never do it again?"
+    // Bill: "Mathys" (Mathys Tel) kept becoming "maths". Kept once, it's left alone; fixed by hand, it's taken back out.
+    func testKeptNameIsLeftAloneUntilTakenBack() throws {
+        let url = try XCTUnwrap(Bundle(for: TapKeyboardTests.self).url(forResource: "dictionary", withExtension: "json"))
+        let d = try WordList(json: Data(contentsOf: url))   // its own copy, so the shared one stays untouched
+        func fix(_ w: String) -> String? { Autocorrect.correction(d, taps(w), p, typed: w, byHand: false) }
+        XCTAssertEqual(fix("mathys"), "maths")
+        d.addPersonal("mathys")
+        XCTAssertNil(fix("mathys"))
+        d.removePersonal("mathys")
+        XCTAssertEqual(fix("mathys"), "maths")
+        d.removePersonal("maths")   // a real dictionary word is never taken out
+        XCTAssertTrue(d.has("maths"))
+    }
+
     func testUndosWeighContext() {
         var h = Habits()
         func fix(_ s: String, _ prev: String?) -> String? {

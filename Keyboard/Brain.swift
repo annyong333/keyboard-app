@@ -57,7 +57,7 @@ final class Brain {
             guard let url = Bundle(for: Brain.self).url(forResource: "dictionary", withExtension: "json"),
                   let data = try? Data(contentsOf: url), let d = try? WordList(json: data) else { return }
             for w in words { d.addPersonal(w) }
-            DispatchQueue.main.async { self.dict = d }
+            DispatchQueue.main.async { for w in self.lexicon { d.addPersonal(w) }; self.dict = d }
         }
     }
 
@@ -89,13 +89,29 @@ final class Brain {
     }
     func stat(_ name: String) -> Int { stats[name] ?? 0 }
 
-    /// You undid a correction to keep this word; at 2 it joins your dictionary.
+    /// You kept this word (undid a correction, or tapped it in quotes): it joins your dictionary straight away.
+    /// Bill: names like "Mathys" aren't English words, so leaving them alone everywhere costs next to nothing.
     func keptWord(_ w: String) {
         guard w.count >= 2, !Contractions.fragments.contains(w), w.allSatisfy({ $0 >= "a" && $0 <= "z" }), dict?.has(w) != true else { return }
-        let n = (kept[w] ?? 0) + 1
-        kept[w] = n
-        if n >= 2 { kept[w] = nil; if !personal.contains(w) { personal.append(w) }; dict?.addPersonal(w) }
+        kept[w] = nil
+        if !personal.contains(w) { personal.append(w) }
+        dict?.addPersonal(w)
         changed()
+    }
+
+    /// You fixed a word from your dictionary by hand (it was a slip you'd kept by mistake): take it back out.
+    func forgetWord(_ w: String) {
+        guard let i = personal.firstIndex(of: w) else { return }
+        personal.remove(at: i)
+        dict?.removePersonal(w)
+        changed()
+    }
+
+    /// Names from your contacts and your text shortcuts (Apple's "supplementary lexicon"): known words, so autocorrect
+    /// leaves them alone. Not saved, and not listed as learned; they're fetched again each time the keyboard opens.
+    private var lexicon = Set<String>()
+    func addLexicon(_ words: [String]) {
+        for w in words where w.count >= 2 && w.allSatisfy({ $0 >= "a" && $0 <= "z" }) { lexicon.insert(w); dict?.addPersonal(w) }
     }
 
     /// One tap the keyboard learned from: where it landed relative to the key, in key widths and heights.

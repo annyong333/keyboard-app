@@ -126,6 +126,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // Names in your contacts and your text shortcuts count as known words.
+        requestSupplementaryLexicon { [weak self] lex in
+            let words = lex.entries.flatMap { $0.documentText.lowercased().split { !$0.isLetter }.map(String.init) }
+            DispatchQueue.main.async { self?.brain.addLexicon(words) }
+        }
         brain.checkReset()
         theme = Theme.named(Store.shared?.string(forKey: "theme"))
         startField()
@@ -436,6 +441,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         if let c = chosen, c.lowercased() != typed.lowercased() { how = "suggestion" }
         else if corrected { how = "autocorrect" }
         else if !curFixes.isEmpty || (was.map { letters(shown) != letters($0.shown) } ?? false) { how = "you" }
+        // A word from your dictionary that you've now fixed by hand or swapped from the bar: it was a kept slip.
+        let orig = (was.map { $0.reverted ? $0.revertTo : $0.shown } ?? typed).lowercased()
+        if (how == "suggestion" || how == "you") && orig != shown.lowercased() && brain.personal.contains(orig) { brain.forgetWord(orig) }
         let changeId = how.flatMap { h in
             wordFeatures ? brain.logChange(prev: prev, typed: was?.typed ?? typed, shown: shown, how: h,
                                            fixes: curFixes.map { "\($0.was)→\($0.meant)" }.joined(separator: ", ")) : nil

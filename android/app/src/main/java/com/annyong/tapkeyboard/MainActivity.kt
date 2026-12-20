@@ -292,7 +292,7 @@ private fun ProgressScreen(version: Int, unlocked: Boolean, unlock: () -> Unit) 
             }
         }
         if (unlocked && personal.isNotEmpty()) section("Words it added to your dictionary",
-            footer = "Words you kept by undoing a correction twice. Autocorrect leaves them alone now.") {
+            footer = "Words you kept by undoing a correction or tapping them in quotes. Autocorrect leaves them alone now; fix one by hand and it’s taken back out.") {
             Text(personal.sorted().joinToString(", "))
         }
         Spacer(Modifier.height(16.dp))
@@ -519,7 +519,7 @@ private fun SettingsScreen(version: Int, changed: () -> Unit) {
                 theme = t.id; Brain.settings.edit().putString("theme", t.id).apply()
             }
         }
-        section(footer = "Tapping space may fix a mistyped word. Tap backspace straight away, or the word in quotes above the keys, to undo it. Undo the same word twice and it's added to your dictionary.") {
+        section(footer = "Tapping space may fix a mistyped word. Tap backspace straight away, or the word in quotes above the keys, to undo it. Undo it and the word is added to your dictionary, so it's left alone from then on.") {
             SwitchRow("Autocorrect", autocorrect, brand) { autocorrect = it; Brain.settings.edit().putBoolean("autocorrect", it).apply() }
             SwitchRow("Vibrate on each key", haptics, brand) { haptics = it; Brain.settings.edit().putBoolean("haptics", it).apply() }
         }
