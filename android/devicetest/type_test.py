@@ -124,13 +124,16 @@ for c in "fo ": tap(c)
 check("fo is corrected", text(), "Of ")
 for c in "<<<or ": tap(c)
 check("undo, then fix it yourself", text(), "For ")
-# 9. Undos are weighed by the word before: undone after "so", it isn't made after "so" again, but still is after "and".
+# 9. Undoing a correction keeps your word from then on, everywhere (names like "Mathys"); fixing that word by hand
+# later takes it back out, and the correction comes back.
 clear()
 for c in "so frim ": tap(c)
 check("frim is corrected", text(), "So from ")
 tap("<")
-for c in "so frim and frim ": tap(c)
-check("undo remembered after the same word, not elsewhere", text(), "So frim so frim and from ")
+for c in "and frim ": tap(c)
+check("an undone word is kept from then on", text(), "So frim and frim ")
+for c in "<<<om frim ": tap(c)
+check("fixing a kept word by hand takes it back out", text(), "So frim and from from ")
 for c in "the ": tap(c)
 
 # Learning: close the keyboard, open the app's Progress tab, and read its "taps learned" number.

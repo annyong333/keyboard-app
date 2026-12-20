@@ -39,6 +39,13 @@ class Dictionary(json: String) {
         if (has(w)) return
         freq[w] = -8.0; byLen.getOrPut(w.length) { ArrayList() }.add(0, w)
     }
+
+    /** Takes back a word added with [addPersonal] (never a real dictionary word). */
+    @Synchronized
+    fun removePersonal(w: String) {
+        if (freq[w] != -8.0) return
+        freq.remove(w); byLen[w.length]?.remove(w)
+    }
 }
 
 /**

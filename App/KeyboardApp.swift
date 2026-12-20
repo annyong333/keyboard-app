@@ -50,7 +50,7 @@ struct SetupView: View {
                 Section {
                     Toggle("Autocorrect", isOn: Binding(get: { insights.autocorrect }, set: { insights.autocorrect = $0 }))
                 } footer: {
-                    Text("Tapping space may fix a mistyped word. Tap backspace straight away, or the word in quotes above the keys, to undo it. Undo the same word twice and it's added to your dictionary.")
+                    Text("Tapping space may fix a mistyped word. Tap backspace straight away, or the word in quotes above the keys, to undo it. Undo it and the word is added to your dictionary, so it's left alone from then on (names in your contacts are too).")
                 }
                 Section {
                     Button("Forget what it has learned", role: .destructive) { confirmReset = true }

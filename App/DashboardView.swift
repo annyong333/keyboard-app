@@ -155,7 +155,7 @@ struct DashboardView: View {
         Section {
             Text(insights.personal.sorted().joined(separator: ", "))
         } header: { Text("Words it added to your dictionary") } footer: {
-            Text("Words you kept by undoing a correction twice. Autocorrect leaves them alone now.")
+            Text("Words you kept by undoing a correction or tapping them in quotes. Autocorrect leaves them alone now; fix one by hand and it’s taken back out.")
         }
     }
 }

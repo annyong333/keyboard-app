@@ -439,6 +439,9 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
             curFixes.isNotEmpty() || (was != null && !letters(shown).equals(letters(was.shown), true)) -> "you"
             else -> null
         }
+        // A word from your dictionary that you've now fixed by hand or swapped from the bar: it was a kept slip.
+        val orig = (if (was == null) typed else if (was.reverted) was.revertTo else was.shown).lowercase()
+        if ((how == "suggestion" || how == "you") && orig != shown.lowercase() && orig in Brain.personal) Brain.forgetWord(orig)
         val change = if (how != null && wordFeatures) Brain.logChange(prev, was?.typed ?: typed, shown, how,
             curFixes.joinToString(", ") { "${it.was}→${it.meant}" }) else null
         recent.add(Word(ArrayList(curTaps), typed, shown, sep, corrected, revertTo, ArrayList(curFixes), prev, change))

@@ -121,13 +121,19 @@ object Brain {
     }
     fun stat(name: String) = stats.getInt(name, 0)
 
-    /** You undid a correction to keep this word. */
+    /** You kept this word (undid a correction, or tapped it in quotes): it joins your dictionary straight away. */
     @Synchronized
     fun keptWord(w: String) {
         if (!Regex("[a-z]{2,}").matches(w) || w in Contractions.FRAGMENTS || dict?.has(w) == true) return
-        val n = (kept[w] ?: 0) + 1
-        kept[w] = n
-        if (n >= 2) { personal.add(w); kept.remove(w); dict?.addPersonal(w) }
+        personal.add(w); kept.remove(w); dict?.addPersonal(w)
+        changed()
+    }
+
+    /** You fixed a word from your dictionary by hand (a slip you'd kept by mistake): take it back out. */
+    @Synchronized
+    fun forgetWord(w: String) {
+        if (!personal.remove(w)) return
+        dict?.removePersonal(w)
         changed()
     }
 

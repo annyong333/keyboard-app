@@ -45,6 +45,14 @@ final class WordList {
         byLen[w.utf8.count, default: []].insert(Entry(word: w, codes: w.utf8.map { $0 &- 97 }, lp: -8), at: 0)
     }
 
+    /// Takes back a word added with `addPersonal` (never a real dictionary word).
+    func removePersonal(_ w: String) {
+        lock.lock(); defer { lock.unlock() }
+        guard freq[w] == -8 else { return }
+        freq[w] = nil
+        byLen[w.utf8.count]?.removeAll { $0.word == w }
+    }
+
     func withLock<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 }
 
