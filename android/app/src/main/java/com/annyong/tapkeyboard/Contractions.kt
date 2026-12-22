@@ -19,11 +19,32 @@ object Contractions {
         "couldve" to "could've", "shouldve" to "should've",
     )
 
+    /** Days, months, holidays, languages, countries and abbreviations: always capitalised. "March" and "May" are also everyday words, so they're under
+     *  [CONTEXTUAL] instead and only capitalised after words like "in" or "next". */
+    val CAPITALIZED = mapOf(
+        "monday" to "Monday", "tuesday" to "Tuesday", "wednesday" to "Wednesday", "thursday" to "Thursday", "friday" to "Friday", "saturday" to "Saturday", "sunday" to "Sunday", "january" to "January", "february" to "February", "april" to "April", "june" to "June", "july" to "July", "august" to "August", "september" to "September", "october" to "October", "november" to "November", "december" to "December", "christmas" to "Christmas", "easter" to "Easter", "halloween" to "Halloween", "thanksgiving" to "Thanksgiving", "hanukkah" to "Hanukkah",
+        "english" to "English", "spanish" to "Spanish", "french" to "French", "german" to "German",
+        "italian" to "Italian", "portuguese" to "Portuguese", "chinese" to "Chinese", "japanese" to "Japanese",
+        "korean" to "Korean", "american" to "American", "british" to "British", "canadian" to "Canadian",
+        "mexican" to "Mexican", "european" to "European", "african" to "African", "asian" to "Asian",
+        "australian" to "Australian", "irish" to "Irish", "scottish" to "Scottish", "indian" to "Indian",
+        "russian" to "Russian", "brazilian" to "Brazilian", "america" to "America", "europe" to "Europe",
+        "africa" to "Africa", "asia" to "Asia", "australia" to "Australia", "canada" to "Canada",
+        "mexico" to "Mexico", "england" to "England", "ireland" to "Ireland", "scotland" to "Scotland",
+        "wales" to "Wales", "france" to "France", "germany" to "Germany", "italy" to "Italy", "spain" to "Spain",
+        "portugal" to "Portugal", "japan" to "Japan", "brazil" to "Brazil", "russia" to "Russia",
+        "london" to "London", "tottenham" to "Tottenham", "tv" to "TV", "usa" to "USA", "uk" to "UK", "nfl" to "NFL",
+        "nba" to "NBA", "mlb" to "MLB", "nhl" to "NHL", "fbi" to "FBI", "ceo" to "CEO", "dvd" to "DVD",
+        "atm" to "ATM",
+    )
+
     /** Real words that are usually a contraction at the start of a sentence or after these words. */
     val CONTEXTUAL: Map<String, Pair<String, Set<String>>> = mapOf(
         "its" to ("it's" to setOf("and", "but", "so", "think", "know", "because", "cause", "cuz", "guess", "hope", "sure", "maybe",
             "if", "when", "now", "yes", "yeah", "oh", "ok", "okay", "said", "thought", "since", "hey", "lol", "k")),
         "lets" to ("let's" to setOf("so", "ok", "okay", "k", "then", "now", "and", "but", "yes", "yeah", "oh", "come", "well")),
+        "march" to ("March" to setOf("in", "since", "until", "till", "by", "early", "late", "mid", "next", "last", "of", "from", "through", "before", "after")),
+        "may" to ("May" to setOf("in", "since", "until", "till", "by", "early", "late", "mid", "next", "last", "of", "from", "through", "before", "after")),
     )
 
     /** Real words that are rare in messages, so they're the contraction unless the word before says otherwise
@@ -53,7 +74,7 @@ object Contractions {
     val FRAGMENTS = setOf("ll", "ve", "re", "nt", "st", "nd", "rd", "th", "s", "t", "d", "m")
 
     fun spell(w: String, prev: String?): String {
-        ALWAYS[w]?.let { return it }
+        (ALWAYS[w] ?: CAPITALIZED[w])?.let { return it }
         val c = CONTEXTUAL[w]
         if (c != null && (prev == null || prev in c.second)) return c.first
         val m = MOSTLY[w]
