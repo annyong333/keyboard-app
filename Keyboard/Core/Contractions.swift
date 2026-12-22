@@ -17,11 +17,30 @@ enum Contractions {
         "couldve": "could've", "shouldve": "should've",
     ]
 
+    /// Days, months, holidays, languages, countries and abbreviations: always capitalised. "March" and "May" are also everyday words, so they're under
+    /// `contextual` instead and only capitalised after words like "in" or "next".
+    static let capitalized: [String: String] = [
+        "monday": "Monday", "tuesday": "Tuesday", "wednesday": "Wednesday", "thursday": "Thursday", "friday": "Friday", "saturday": "Saturday", "sunday": "Sunday", "january": "January", "february": "February", "april": "April", "june": "June", "july": "July", "august": "August", "september": "September", "october": "October", "november": "November", "december": "December", "christmas": "Christmas", "easter": "Easter", "halloween": "Halloween", "thanksgiving": "Thanksgiving", "hanukkah": "Hanukkah",
+        "english": "English", "spanish": "Spanish", "french": "French", "german": "German", "italian": "Italian",
+        "portuguese": "Portuguese", "chinese": "Chinese", "japanese": "Japanese", "korean": "Korean",
+        "american": "American", "british": "British", "canadian": "Canadian", "mexican": "Mexican",
+        "european": "European", "african": "African", "asian": "Asian", "australian": "Australian", "irish": "Irish",
+        "scottish": "Scottish", "indian": "Indian", "russian": "Russian", "brazilian": "Brazilian",
+        "america": "America", "europe": "Europe", "africa": "Africa", "asia": "Asia", "australia": "Australia",
+        "canada": "Canada", "mexico": "Mexico", "england": "England", "ireland": "Ireland", "scotland": "Scotland",
+        "wales": "Wales", "france": "France", "germany": "Germany", "italy": "Italy", "spain": "Spain",
+        "portugal": "Portugal", "japan": "Japan", "brazil": "Brazil", "russia": "Russia", "london": "London",
+        "tottenham": "Tottenham", "tv": "TV", "usa": "USA", "uk": "UK", "nfl": "NFL", "nba": "NBA", "mlb": "MLB",
+        "nhl": "NHL", "fbi": "FBI", "ceo": "CEO", "dvd": "DVD", "atm": "ATM",
+    ]
+
     /// Real words that are usually a contraction at the start of a sentence or after these words.
     static let contextual: [String: (form: String, after: Set<String>)] = [
         "its": ("it's", ["and", "but", "so", "think", "know", "because", "cause", "cuz", "guess", "hope", "sure", "maybe",
                          "if", "when", "now", "yes", "yeah", "oh", "ok", "okay", "said", "thought", "since", "hey", "lol", "k"]),
         "lets": ("let's", ["so", "ok", "okay", "k", "then", "now", "and", "but", "yes", "yeah", "oh", "come", "well"]),
+        "march": ("March", ["in", "since", "until", "till", "by", "early", "late", "mid", "next", "last", "of", "from", "through", "before", "after"]),
+        "may": ("May", ["in", "since", "until", "till", "by", "early", "late", "mid", "next", "last", "of", "from", "through", "before", "after"]),
     ]
 
     /// Real words that are rare in messages, so they're the contraction unless the word before says otherwise
@@ -51,7 +70,7 @@ enum Contractions {
     static let fragments: Set<String> = ["ll", "ve", "re", "nt", "st", "nd", "rd", "th", "s", "t", "d", "m"]
 
     static func spell(_ w: String, prev: String?) -> String {
-        if let s = always[w] { return s }
+        if let s = always[w] ?? capitalized[w] { return s }
         if let c = contextual[w], prev == nil || c.after.contains(prev!) { return c.form }
         if let c = mostly[w] { return prev.map { c.notAfter.contains($0) } == true ? w : c.form }
         return w

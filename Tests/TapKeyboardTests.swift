@@ -83,6 +83,16 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertEqual(Contractions.spell("id", prev: "your"), "id")
         XCTAssertEqual(Contractions.spell("id", prev: "so"), "I'd")
     }
+    // Bill: "february" and "tuesday" weren't capitalised.
+    func testDaysAndMonthsAreCapitalised() {
+        XCTAssertEqual(Contractions.spell("tuesday", prev: "on"), "Tuesday")
+        XCTAssertEqual(Contractions.spell("february", prev: "in"), "February")
+        XCTAssertEqual(Contractions.spell("tv", prev: "the"), "TV")
+        XCTAssertEqual(Contractions.spell("may", prev: "it"), "may")          // "it may rain"
+        XCTAssertEqual(Contractions.spell("may", prev: "in"), "May")
+        XCTAssertEqual(Contractions.spell("march", prev: "we"), "march")
+        XCTAssertEqual(Contractions.spell("march", prev: "next"), "March")
+    }
     func testWordFragmentsNeverJoinTheDictionary() {
         for w in ["ll", "rd", "st", "th"] { XCTAssertTrue(Contractions.fragments.contains(w)) }
         XCTAssertFalse(Contractions.fragments.contains("lol"))

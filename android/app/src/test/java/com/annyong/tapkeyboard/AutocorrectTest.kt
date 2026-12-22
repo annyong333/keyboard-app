@@ -71,6 +71,17 @@ class AutocorrectTest {
         assertEquals("I'd", Contractions.spell("id", "so"))
     }
 
+    // Bill: "february" and "tuesday" weren't capitalised.
+    @Test fun daysAndMonthsAreCapitalised() {
+        assertEquals("Tuesday", Contractions.spell("tuesday", "on"))
+        assertEquals("February", Contractions.spell("february", "in"))
+        assertEquals("TV", Contractions.spell("tv", "the"))
+        assertEquals("may", Contractions.spell("may", "it"))          // "it may rain"
+        assertEquals("May", Contractions.spell("may", "in"))
+        assertEquals("march", Contractions.spell("march", "we"))
+        assertEquals("March", Contractions.spell("march", "next"))
+    }
+
     // Bill's dictionary had picked up "ll", "rd", "st", "th" from before those were handled; "th" there stops "the" fixes.
     @Test fun wordFragmentsNeverJoinTheDictionary() {
         for (w in listOf("ll", "rd", "st", "th")) assertTrue(w in Contractions.FRAGMENTS)
