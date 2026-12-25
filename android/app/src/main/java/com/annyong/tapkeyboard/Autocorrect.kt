@@ -89,10 +89,11 @@ object Autocorrect {
                    penalty: (String) -> Double = { 0.0 }): String? {
         val w = typed.lowercase()
         if (w.length < 2 || taps.size != w.length || !w.all { it in 'a'..'z' }) return null   // "d" isn't a mistyped "do"
-        if (byHand && typed[0].isUpperCase()) return null      // "Zoe", "OK": capitalised on purpose
+        val capped = byHand && typed[0].isUpperCase()          // "Zoe", "OK": capitalised on purpose
         if (isStretched(w) || isInflected(w, dict)) return null
         val best = scored(dict, taps, p, 1).firstOrNull() ?: return null
         if (best.first == w) return null
+        if (capped && best.first !in Contractions.CAPITALIZED) return null   // ...unless the fix is too ("Saturdat")
         // A real word you typed exactly is kept unless another fits clearly better; an unknown word unless the fix
         // fits at least passably ("smashburger" stays). Once you've undone this change (see Habits), the fix must
         // beat what you typed by the [penalty]'s margin.

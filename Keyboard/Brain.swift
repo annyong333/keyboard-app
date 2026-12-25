@@ -57,7 +57,7 @@ final class Brain {
             guard let url = Bundle(for: Brain.self).url(forResource: "dictionary", withExtension: "json"),
                   let data = try? Data(contentsOf: url), let d = try? WordList(json: data) else { return }
             for w in words { d.addPersonal(w) }
-            DispatchQueue.main.async { for w in self.lexicon { d.addPersonal(w) }; self.dict = d }
+            DispatchQueue.main.async { for w in self.lexicon { d.addPersonal(w) }; self.dict = d; self.refreshContactNames() }
         }
     }
 
@@ -110,8 +110,22 @@ final class Brain {
     /// Names from your contacts and your text shortcuts (Apple's "supplementary lexicon"): known words, so autocorrect
     /// leaves them alone. Not saved, and not listed as learned; they're fetched again each time the keyboard opens.
     private var lexicon = Set<String>()
-    func addLexicon(_ words: [String]) {
+    func addLexicon(_ words: [String], names: [String] = []) {
         for w in words where w.count >= 2 && w.allSatisfy({ $0 >= "a" && $0 <= "z" }) { lexicon.insert(w); dict?.addPersonal(w) }
+        for n in names where n.count >= 2 && n.first!.isUppercase && n.dropFirst().allSatisfy({ $0.isLowercase }) {
+            let w = n.lowercased()
+            if w.allSatisfy({ $0 >= "a" && $0 <= "z" }) { contactSpelling[w] = n }
+        }
+        refreshContactNames()
+    }
+
+    /// Names in your contacts that get capitalised wherever you type them ("helen" → "Helen"), unless they're also
+    /// everyday words ("Bill", "Hope"). Worked out once the dictionary has loaded, since that decides which are words.
+    private(set) var contactNames: [String: String] = [:]
+    private var contactSpelling: [String: String] = [:]
+    private func refreshContactNames() {
+        guard let d = dict else { return }
+        contactNames = contactSpelling.filter { Names.fromContacts($0.key, commonness: d.commonness($0.key)) }
     }
 
     /// One tap the keyboard learned from: where it landed relative to the key, in key widths and heights.

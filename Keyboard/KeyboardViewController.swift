@@ -129,7 +129,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         // Names in your contacts and your text shortcuts count as known words.
         requestSupplementaryLexicon { [weak self] lex in
             let words = lex.entries.flatMap { $0.documentText.lowercased().split { !$0.isLetter }.map(String.init) }
-            DispatchQueue.main.async { self?.brain.addLexicon(words) }
+            // Contacts' entries are the name itself; text shortcuts' aren't ("omw" → "On my way!").
+            let names = lex.entries.filter { $0.userInput == $0.documentText }
+                .flatMap { $0.documentText.split { !$0.isLetter }.map(String.init) }
+            DispatchQueue.main.async { self?.brain.addLexicon(words, names: names) }
         }
         brain.checkReset()
         theme = Theme.named(Store.shared?.string(forKey: "theme"))
@@ -397,7 +400,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
             }
         }
         if let f = fix { return shape(f, typed, prev) }
-        if Contractions.spell(w, prev: prev) != w { return shape(w, typed, prev) }
+        if Contractions.spell(w, prev: prev) != w || brain.contactNames[w] != nil { return shape(w, typed, prev) }
         return typed
     }
 
@@ -414,8 +417,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     /// How a dictionary word should appear, given how you typed it (capitals) and the word before it (apostrophes).
     private func shape(_ word: String, _ typed: String, _ prev: String?) -> String {
         var s = Contractions.spell(word, prev: prev)
+        if s == word, let n = brain.contactNames[word] { s = n }
         if typed.count > 1 && typed.allSatisfy({ $0.isUppercase }) { s = s.uppercased() }
-        else if let f = typed.first, f.isUppercase { s = s.prefix(1).uppercased() + s.dropFirst() }
+        else if let f = typed.first, f.isUppercase, s.dropFirst().lowercased() == String(s.dropFirst()) {   // not "iPhone"
+            s = s.prefix(1).uppercased() + s.dropFirst()
+        }
         return s
     }
 

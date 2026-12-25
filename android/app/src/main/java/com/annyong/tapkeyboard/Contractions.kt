@@ -19,7 +19,7 @@ object Contractions {
         "couldve" to "could've", "shouldve" to "should've",
     )
 
-    /** Days, months, holidays, languages, countries and abbreviations: always capitalised. "March" and "May" are also everyday words, so they're under
+    /** Days, months, holidays, languages, countries, abbreviations and brands: always capitalised. "March" and "May" are also everyday words, so they're under
      *  [CONTEXTUAL] instead and only capitalised after words like "in" or "next". */
     val CAPITALIZED = mapOf(
         "monday" to "Monday", "tuesday" to "Tuesday", "wednesday" to "Wednesday", "thursday" to "Thursday", "friday" to "Friday", "saturday" to "Saturday", "sunday" to "Sunday", "january" to "January", "february" to "February", "april" to "April", "june" to "June", "july" to "July", "august" to "August", "september" to "September", "october" to "October", "november" to "November", "december" to "December", "christmas" to "Christmas", "easter" to "Easter", "halloween" to "Halloween", "thanksgiving" to "Thanksgiving", "hanukkah" to "Hanukkah",
@@ -36,6 +36,14 @@ object Contractions {
         "london" to "London", "tottenham" to "Tottenham", "tv" to "TV", "usa" to "USA", "uk" to "UK", "nfl" to "NFL",
         "nba" to "NBA", "mlb" to "MLB", "nhl" to "NHL", "fbi" to "FBI", "ceo" to "CEO", "dvd" to "DVD",
         "atm" to "ATM",
+        "netflix" to "Netflix", "google" to "Google", "amazon" to "Amazon", "spotify" to "Spotify",
+        "youtube" to "YouTube", "facebook" to "Facebook", "instagram" to "Instagram", "disney" to "Disney",
+        "starbucks" to "Starbucks", "costco" to "Costco", "walmart" to "Walmart", "uber" to "Uber",
+        "venmo" to "Venmo", "paypal" to "PayPal", "hulu" to "Hulu", "tiktok" to "TikTok", "iphone" to "iPhone",
+        "ipad" to "iPad", "airpods" to "AirPods", "xbox" to "Xbox", "playstation" to "PlayStation",
+        "nintendo" to "Nintendo", "chipotle" to "Chipotle", "lyft" to "Lyft", "doordash" to "DoorDash",
+        "etsy" to "Etsy", "ebay" to "eBay", "whatsapp" to "WhatsApp", "linkedin" to "LinkedIn", "pixar" to "Pixar",
+        "wegmans" to "Wegmans", "zillow" to "Zillow",
     )
 
     /** Real words that are usually a contraction at the start of a sentence or after these words. */
@@ -79,6 +87,7 @@ object Contractions {
         if (c != null && (prev == null || prev in c.second)) return c.first
         val m = MOSTLY[w]
         if (m != null) return if (prev != null && prev in m.second) w else m.first
+        if (w in Names.COMMON) return w.replaceFirstChar { it.uppercaseChar() }
         return w
     }
 

@@ -416,7 +416,8 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     private fun shape(word: String, typed: String, prev: String?): String {
         var s = Contractions.spell(word, prev)
         if (typed.length > 1 && typed.all { it.isUpperCase() }) s = s.uppercase()
-        else if (typed.isNotEmpty() && typed[0].isUpperCase()) s = s.replaceFirstChar { it.uppercaseChar() }
+        else if (typed.isNotEmpty() && typed[0].isUpperCase() && s.drop(1) == s.drop(1).lowercase())   // not "iPhone"
+            s = s.replaceFirstChar { it.uppercaseChar() }
         return s
     }
 

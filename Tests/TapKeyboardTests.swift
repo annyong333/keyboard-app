@@ -93,6 +93,19 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertEqual(Contractions.spell("march", prev: "we"), "march")
         XCTAssertEqual(Contractions.spell("march", prev: "next"), "March")
     }
+    // Bill: "helen and russell ... netflix house with caroline and sophie" all stayed lowercase.
+    func testNamesAndBrandsAreCapitalised() {
+        for (w, s) in [("helen", "Helen"), ("russell", "Russell"), ("caroline", "Caroline"), ("sophie", "Sophie"),
+                       ("netflix", "Netflix"), ("iphone", "iPhone")] { XCTAssertEqual(Contractions.spell(w, prev: "and"), s) }
+        for w in ["will", "grace", "bill", "rose", "mark", "hope"] { XCTAssertEqual(Contractions.spell(w, prev: "and"), w) }
+        XCTAssertTrue(Names.fromContacts("russell", commonness: -11))
+        XCTAssertFalse(Names.fromContacts("bill", commonness: -9))    // also a word
+        XCTAssertFalse(Names.fromContacts("hope", commonness: -8))
+        XCTAssertTrue(Names.alsoWords.isDisjoint(with: Names.common))
+        let d = try! WordList(json: Data(#"{"-4.0":"the"}"#.utf8))
+        d.addPersonal("mathys")
+        XCTAssertNil(d.commonness("mathys"))                         // added by you, not a dictionary word
+    }
     func testWordFragmentsNeverJoinTheDictionary() {
         for w in ["ll", "rd", "st", "th"] { XCTAssertTrue(Contractions.fragments.contains(w)) }
         XCTAssertFalse(Contractions.fragments.contains("lol"))
@@ -119,6 +132,7 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertEqual(fix("thw"), "the")
         for w in ["lol", "idk", "tbh", "venmo", "sooo", "hahaha", "zoomed", "bold", "tool", "d"] { XCTAssertNil(fix(w), w) }
         XCTAssertNil(fix("Zoe", byHand: true))                  // a capital you pressed shift for: a name
+        XCTAssertEqual(fix("Saturdat", byHand: true), "saturday")   // ...but not when the fix has a capital too
         XCTAssertTrue(Autocorrect.continuesWord("bill@gmail."))  // "com" in an address
         XCTAssertTrue(Autocorrect.continuesWord("#"))
         XCTAssertTrue(Autocorrect.isInflected("facetimed", Self.dict))

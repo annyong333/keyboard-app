@@ -37,11 +37,16 @@ final class WordList {
 
     func has(_ w: String) -> Bool { lock.lock(); defer { lock.unlock() }; return freq[w] != nil }
 
+    /// How common a word is in the dictionary itself (nil if it's not there, or only there because you added it).
+    func commonness(_ w: String) -> Double? { lock.lock(); defer { lock.unlock() }; return added.contains(w) ? nil : freq[w] }
+    private var added = Set<String>()
+
     /// Words you've chosen to keep: autocorrect leaves them alone and can suggest them.
     func addPersonal(_ w: String) {
         lock.lock(); defer { lock.unlock() }
         guard freq[w] == nil else { return }
         freq[w] = -8
+        added.insert(w)
         byLen[w.utf8.count, default: []].insert(Entry(word: w, codes: w.utf8.map { $0 &- 97 }, lp: -8), at: 0)
     }
 
@@ -50,6 +55,7 @@ final class WordList {
         lock.lock(); defer { lock.unlock() }
         guard freq[w] == -8 else { return }
         freq[w] = nil
+        added.remove(w)
         byLen[w.utf8.count]?.removeAll { $0.word == w }
     }
 
@@ -138,9 +144,10 @@ enum Autocorrect {
                            penalty: (String) -> Double = { _ in 0 }) -> String? {
         let w = typed.lowercased()
         guard w.count >= 2, taps.count == w.count, w.allSatisfy({ $0 >= "a" && $0 <= "z" }) else { return nil }   // "d" isn't a mistyped "do"
-        if byHand, let f = typed.first, f.isUppercase { return nil }      // "Zoe", "OK": capitalised on purpose
+        let capped = byHand && typed.first?.isUppercase == true            // "Zoe", "OK": capitalised on purpose
         if isStretched(w) || isInflected(w, dict) { return nil }
         guard let best = scored(dict, taps, p, k: 1).first, best.0 != w else { return nil }
+        if capped && Contractions.capitalized[best.0] == nil { return nil }  // ...unless the fix is too ("Saturdat")
         // A real word you typed exactly is kept unless another fits clearly better; an unknown word unless the fix
         // fits at least passably ("smashburger" stays). Once you've undone this change (see Habits), the fix must
         // beat what you typed by the penalty's margin.

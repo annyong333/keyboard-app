@@ -17,7 +17,7 @@ enum Contractions {
         "couldve": "could've", "shouldve": "should've",
     ]
 
-    /// Days, months, holidays, languages, countries and abbreviations: always capitalised. "March" and "May" are also everyday words, so they're under
+    /// Days, months, holidays, languages, countries, abbreviations and brands: always capitalised. "March" and "May" are also everyday words, so they're under
     /// `contextual` instead and only capitalised after words like "in" or "next".
     static let capitalized: [String: String] = [
         "monday": "Monday", "tuesday": "Tuesday", "wednesday": "Wednesday", "thursday": "Thursday", "friday": "Friday", "saturday": "Saturday", "sunday": "Sunday", "january": "January", "february": "February", "april": "April", "june": "June", "july": "July", "august": "August", "september": "September", "october": "October", "november": "November", "december": "December", "christmas": "Christmas", "easter": "Easter", "halloween": "Halloween", "thanksgiving": "Thanksgiving", "hanukkah": "Hanukkah",
@@ -32,6 +32,13 @@ enum Contractions {
         "portugal": "Portugal", "japan": "Japan", "brazil": "Brazil", "russia": "Russia", "london": "London",
         "tottenham": "Tottenham", "tv": "TV", "usa": "USA", "uk": "UK", "nfl": "NFL", "nba": "NBA", "mlb": "MLB",
         "nhl": "NHL", "fbi": "FBI", "ceo": "CEO", "dvd": "DVD", "atm": "ATM",
+        "netflix": "Netflix", "google": "Google", "amazon": "Amazon", "spotify": "Spotify", "youtube": "YouTube",
+        "facebook": "Facebook", "instagram": "Instagram", "disney": "Disney", "starbucks": "Starbucks",
+        "costco": "Costco", "walmart": "Walmart", "uber": "Uber", "venmo": "Venmo", "paypal": "PayPal",
+        "hulu": "Hulu", "tiktok": "TikTok", "iphone": "iPhone", "ipad": "iPad", "airpods": "AirPods", "xbox": "Xbox",
+        "playstation": "PlayStation", "nintendo": "Nintendo", "chipotle": "Chipotle", "lyft": "Lyft",
+        "doordash": "DoorDash", "etsy": "Etsy", "ebay": "eBay", "whatsapp": "WhatsApp", "linkedin": "LinkedIn",
+        "pixar": "Pixar", "wegmans": "Wegmans", "zillow": "Zillow",
     ]
 
     /// Real words that are usually a contraction at the start of a sentence or after these words.
@@ -73,6 +80,7 @@ enum Contractions {
         if let s = always[w] ?? capitalized[w] { return s }
         if let c = contextual[w], prev == nil || c.after.contains(prev!) { return c.form }
         if let c = mostly[w] { return prev.map { c.notAfter.contains($0) } == true ? w : c.form }
+        if Names.common.contains(w) { return Names.capitalised(w) }
         return w
     }
 
