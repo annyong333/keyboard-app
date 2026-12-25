@@ -82,6 +82,14 @@ class AutocorrectTest {
         assertEquals("March", Contractions.spell("march", "next"))
     }
 
+    // Bill: "helen and russell ... netflix house with caroline and sophie" all stayed lowercase.
+    @Test fun namesAndBrandsAreCapitalised() {
+        for ((w, s) in listOf("helen" to "Helen", "russell" to "Russell", "caroline" to "Caroline", "sophie" to "Sophie",
+            "netflix" to "Netflix", "iphone" to "iPhone")) assertEquals(s, Contractions.spell(w, "and"))
+        for (w in listOf("will", "grace", "bill", "rose", "mark", "hope")) assertEquals(w, Contractions.spell(w, "and"))
+        assertTrue(Names.ALSO_WORDS.intersect(Names.COMMON).isEmpty())
+    }
+
     // Bill's dictionary had picked up "ll", "rd", "st", "th" from before those were handled; "th" there stops "the" fixes.
     @Test fun wordFragmentsNeverJoinTheDictionary() {
         for (w in listOf("ll", "rd", "st", "th")) assertTrue(w in Contractions.FRAGMENTS)
@@ -110,6 +118,7 @@ class AutocorrectTest {
         for (w in listOf("lol", "idk", "tbh", "venmo", "sooo", "hahaha", "zoomed", "bold", "tool", "d"))
             assertEquals(w, null, fix(w))
         assertEquals(null, fix("Zoe", byHand = true))          // a capital you pressed shift for: a name
+        assertEquals("saturday", fix("Saturdat", byHand = true))  // ...but not when the fix has a capital too
         assertTrue(Autocorrect.continuesWord("bill@gmail."))   // "com" in an address
         assertTrue(Autocorrect.continuesWord("#"))
         assertFalse(Autocorrect.continuesWord("("))
