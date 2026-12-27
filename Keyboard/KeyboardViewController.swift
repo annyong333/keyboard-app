@@ -165,12 +165,25 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         refresh()
     }
 
+    /// Fields that only ever take numbers, whatever keyboard they ask for: a code texted to you, a card number,
+    /// its expiry and security code, a birthday. They get the number pad.
+    private var numbersOnly: Bool {
+        guard let t: UITextContentType = textDocumentProxy.textContentType ?? nil else { return false }
+        var types: [UITextContentType] = [.oneTimeCode, .creditCardNumber]
+        if #available(iOSApplicationExtension 17.0, *) {
+            types += [.creditCardSecurityCode, .creditCardExpiration, .creditCardExpirationMonth, .creditCardExpirationYear,
+                      .birthdate, .birthdateDay, .birthdateMonth, .birthdateYear]
+        }
+        return types.contains(t)
+    }
+
     private func startField() {
         cur = ""; curTaps = []; undone = [:]; curFixes = []; resumed = nil; justSpaced = false
         recent.forEach { $0.canRevert = false }
         switch textDocumentProxy.keyboardType ?? .default {
-        case .numberPad, .phonePad, .decimalPad, .asciiCapableNumberPad, .numbersAndPunctuation: layer = .sym1
-        default: layer = .letters
+        case .numberPad, .phonePad, .decimalPad, .asciiCapableNumberPad: layer = .numpad
+        case .numbersAndPunctuation: layer = .sym1
+        default: layer = numbersOnly ? .numpad : .letters
         }
         shift = 0
         autoCaps()

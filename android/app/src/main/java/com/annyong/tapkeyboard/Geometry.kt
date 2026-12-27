@@ -6,7 +6,7 @@ import kotlin.math.max
 import kotlin.math.sign
 
 enum class Kind { LETTER, SPACE, SYM, FN }
-enum class Layer { LETTERS, SYM1, SYM2, EMOJI }
+enum class Layer { LETTERS, SYM1, SYM2, EMOJI, NUMPAD }
 
 /**
  * One key. [ch] is set for the keys the learning model knows (a-z and space); [out] is the text a key types.
@@ -43,7 +43,20 @@ class Geometry private constructor(val W: Float, val layer: Layer, val dot: Bool
         }
     }
 
-    init { if (layer == Layer.EMOJI) buildEmoji() else buildKeys() }
+    init { if (layer == Layer.EMOJI) buildEmoji() else if (layer == Layer.NUMPAD) buildNumpad() else buildKeys() }
+
+    /** The number pad, for PINs, codes, card numbers and dates: big keys in a phone-style grid, 0 under 8 (same as the iPhone pad). */
+    private fun buildNumpad() {
+        val cw = (W - 2 * side - 3 * gap) / 4
+        val grid = listOf(
+            listOf(Triple("1", "1", "1"), Triple("2", "2", "2"), Triple("3", "3", "3"), Triple("-", "-", "-")),
+            listOf(Triple("4", "4", "4"), Triple("5", "5", "5"), Triple("6", "6", "6"), Triple("/", "/", "/")),
+            listOf(Triple("7", "7", "7"), Triple("8", "8", "8"), Triple("9", "9", "9"), Triple("del", null, "⌫")),
+            listOf(Triple("abc", null, "ABC"), Triple("0", "0", "0"), Triple(".", ".", "."), Triple("ret", null, "return")),
+        )
+        for ((r, row) in grid.withIndex()) for ((c, k) in row.withIndex())
+            add(k.first, null, k.second, if (k.second == null) Kind.FN else Kind.SYM, side + c * (cw + gap), r, cw, k.third)
+    }
 
     private fun buildKeys() {
         val fnW = keyW * 1.33f

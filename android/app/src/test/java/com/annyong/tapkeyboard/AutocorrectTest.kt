@@ -173,6 +173,10 @@ class AutocorrectTest {
         assertFalse("." in row); assertFalse("," in row)
         assertEquals(row["ret"]!!.x, row[" "]!!.x + row[" "]!!.w + 6f, 0.01f)   // space reaches return
         assertTrue(Geometry.of(W, Layer.SYM1).keys.any { it.out == "," })       // commas live on the 123 page
+        val pad = Geometry.of(W, Layer.NUMPAD)
+        assertEquals("0123456789-/.".map { it.toString() }.toSet(), pad.keys.mapNotNull { it.out }.toSet())
+        assertEquals("0", pad.standardHit(pad.keys.first { it.id == "8" }.cx, pad.keys.first { it.id == "0" }.cy).id)   // 0 under 8
+        for (id in listOf("del", "abc", "ret")) assertTrue(pad.keys.any { it.id == id })
         assertTrue("." in Geometry.of(W, Layer.LETTERS, dot = true).keys.map { it.id })
     }
 

@@ -1,7 +1,7 @@
 import Foundation
 
 enum Kind { case letter, space, sym, fn }
-enum Layer: String { case letters, sym1, sym2, emoji }
+enum Layer: String { case letters, sym1, sym2, emoji, numpad }
 
 /// One key. `ch` is set for the keys the learning model knows (a-z and space); `out` is the text a key types.
 /// `half` lets wide keys (space) measure sideways distance from their centre line rather than a single point.
@@ -50,6 +50,22 @@ final class Geometry {
                 else { add(s, nil, s, .sym, x0 + Double(i) * px, r, keyW, s) }
             }
         }
+        if layer == .numpad {
+            // The number pad, for PINs, codes, card numbers and dates: big keys in a phone-style grid, 0 under 8.
+            let cw = (W - 2 * side - 3 * gap) / 4
+            let grid: [[(id: String, out: String?, label: String)]] = [
+                [("1", "1", "1"), ("2", "2", "2"), ("3", "3", "3"), ("-", "-", "-")],
+                [("4", "4", "4"), ("5", "5", "5"), ("6", "6", "6"), ("/", "/", "/")],
+                [("7", "7", "7"), ("8", "8", "8"), ("9", "9", "9"), ("del", nil, "⌫")],
+                [("abc", nil, "ABC"), ("0", "0", "0"), (".", ".", "."), ("ret", nil, "return")],
+            ]
+            for (r, row) in grid.enumerated() {
+                for (c, k) in row.enumerated() { add(k.id, nil, k.out, k.out == nil ? .fn : .sym, side + Double(c) * (cw + gap), r, cw, k.label) }
+            }
+            self.keys = keys
+            self.byCh = [:]
+            return
+        }
         let fnW = keyW * 1.33
         switch layer {
         case .letters:
@@ -57,7 +73,7 @@ final class Geometry {
             row("asdfghjkl", 1, side + px / 2)
             add("shift", nil, nil, .fn, side, 2, fnW, "⇧")
             row("zxcvbnm", 2, side + 1.5 * px)
-        case .sym1, .sym2, .emoji:
+        case .sym1, .sym2, .emoji, .numpad:
             row(layer == .sym1 ? "1234567890" : "[]{}#%^*+=", 0, side)
             row(layer == .sym1 ? "-/:;()$&@\"" : "_\\|~<>€£¥•", 1, side)
             if layer == .sym1 { add("sym2", nil, nil, .fn, side, 2, fnW, "#+=") }
