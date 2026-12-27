@@ -432,6 +432,15 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         if (corrected) { Brain.count("corrections"); Brain.noteMistyped(typed, shown) }
         Brain.count("words")
         ic.commitText(shown + sep, 1)
+        if (prev != null && Contractions.PHRASES[prev]?.contains(letters(shown)) == true) {
+            val lead = "$prev "
+            val n = lead.length + shown.length + sep.length
+            val before = ic.getTextBeforeCursor(n, 0)?.toString()
+            if (before == lead + shown + sep) {
+                ic.deleteSurroundingText(n, 0)
+                ic.commitText(prev.replaceFirstChar { it.uppercaseChar() } + " " + shown + sep, 1)
+            }
+        }
         // The change log: words autocorrect changed, you picked from the bar, or you fixed yourself.
         val was = resumed
         val how = when {

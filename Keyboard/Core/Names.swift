@@ -54,9 +54,11 @@ enum Names {
     ]
 
     /// Whether a name from your contacts should be capitalised wherever it's typed. `commonness` is how common it is
-    /// as a plain word in the dictionary (nil if it isn't one); "Bill" or "Hope" stay lowercase, "Helen" doesn't.
+    /// as a plain word in the dictionary (nil if it isn't one). Only names that aren't English words ("Mathys"):
+    /// contacts include businesses, and "Smith Auto" or "City Health" mustn't capitalise "auto" and "health".
+    /// Common first names that are in the dictionary are in `common` instead.
     static func fromContacts(_ w: String, commonness: Double?) -> Bool {
-        !alsoWords.contains(w) && (commonness ?? -99) <= -8.5
+        !alsoWords.contains(w) && commonness == nil
     }
 
     static func capitalised(_ w: String) -> String { w.prefix(1).uppercased() + w.dropFirst() }

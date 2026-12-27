@@ -41,6 +41,19 @@ enum Contractions {
         "pixar": "Pixar", "wegmans": "Wegmans", "zillow": "Zillow",
     ]
 
+    /// Names made of two words, each capitalised only as part of the name: "Apple Health", but "an apple" and "my health".
+    static let phrases: [String: Set<String>] = [
+        "apple": ["health", "music", "pay", "watch", "store", "maps", "card", "pencil", "news", "books", "fitness", "arcade", "intelligence"],
+        "google": ["sheets", "docs", "drive", "maps", "photos", "calendar", "meet", "home", "pay", "chat", "slides", "forms", "classroom", "assistant"],
+        "amazon": ["prime", "fresh", "music", "alexa"],
+        "spotify": ["premium", "wrapped"],
+        "disney": ["plus"],
+        "premier": ["league"],
+        "champions": ["league"],
+        "super": ["bowl"],
+        "world": ["cup", "series"],
+    ]
+
     /// Real words that are usually a contraction at the start of a sentence or after these words.
     static let contextual: [String: (form: String, after: Set<String>)] = [
         "its": ("it's", ["and", "but", "so", "think", "know", "because", "cause", "cuz", "guess", "hope", "sure", "maybe",
@@ -78,6 +91,7 @@ enum Contractions {
 
     static func spell(_ w: String, prev: String?) -> String {
         if let s = always[w] ?? capitalized[w] { return s }
+        if let p = prev, phrases[p]?.contains(w) == true { return Names.capitalised(w) }
         if let c = contextual[w], prev == nil || c.after.contains(prev!) { return c.form }
         if let c = mostly[w] { return prev.map { c.notAfter.contains($0) } == true ? w : c.form }
         if Names.common.contains(w) { return Names.capitalised(w) }
