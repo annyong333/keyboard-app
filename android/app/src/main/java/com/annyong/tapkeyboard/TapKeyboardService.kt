@@ -157,7 +157,8 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         val cls = attr.inputType and InputType.TYPE_MASK_CLASS
         val variation = attr.inputType and InputType.TYPE_MASK_VARIATION
         rawField = attr.inputType == InputType.TYPE_NULL
-        layer = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME) Layer.SYM1 else Layer.LETTERS
+        // Number, phone and date fields (PINs, codes, birthdays) get the number pad.
+        layer = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME) Layer.NUMPAD else Layer.LETTERS
         // Fields that only turn suggestions off (lots of chat and search boxes) aren't "literal": they keep double-space
         // for a full stop and the plain bottom row.
         literalField = cls != InputType.TYPE_CLASS_TEXT || rawField ||

@@ -194,6 +194,10 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertTrue(Geometry.of(W, dot: true).keys.contains { $0.id == "." })
         XCTAssertFalse(Geometry.of(W, globe: true).keys.contains { $0.id == "," })
         XCTAssertTrue(Geometry.of(W, .sym1).keys.contains { $0.out == "," })          // commas live on the 123 page
+        let pad = Geometry.of(W, .numpad)
+        XCTAssertEqual(Set(pad.keys.compactMap { $0.out }), Set("0123456789-/.".map(String.init)))
+        XCTAssertEqual(pad.standardHit(pad.keys.first { $0.id == "8" }!.cx, pad.keys.first { $0.id == "0" }!.cy).id, "0")   // 0 under 8
+        for id in ["del", "abc", "ret"] { XCTAssertTrue(pad.keys.contains { $0.id == id }) }
     }
 
     func testEmojiPanelLaysOutAndHits() {
