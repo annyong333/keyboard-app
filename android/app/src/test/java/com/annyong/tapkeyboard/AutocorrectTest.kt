@@ -88,6 +88,9 @@ class AutocorrectTest {
             "netflix" to "Netflix", "iphone" to "iPhone")) assertEquals(s, Contractions.spell(w, "and"))
         for (w in listOf("will", "grace", "bill", "rose", "mark", "hope")) assertEquals(w, Contractions.spell(w, "and"))
         assertTrue(Names.ALSO_WORDS.intersect(Names.COMMON).isEmpty())
+        assertEquals("Health", Contractions.spell("health", "apple"))
+        assertEquals("health", Contractions.spell("health", "my"))
+        assertEquals("apple", Contractions.spell("apple", "an"))
     }
 
     // Bill's dictionary had picked up "ll", "rd", "st", "th" from before those were handled; "th" there stops "the" fixes.

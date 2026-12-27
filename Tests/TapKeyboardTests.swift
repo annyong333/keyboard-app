@@ -98,7 +98,12 @@ final class TapKeyboardTests: XCTestCase {
         for (w, s) in [("helen", "Helen"), ("russell", "Russell"), ("caroline", "Caroline"), ("sophie", "Sophie"),
                        ("netflix", "Netflix"), ("iphone", "iPhone")] { XCTAssertEqual(Contractions.spell(w, prev: "and"), s) }
         for w in ["will", "grace", "bill", "rose", "mark", "hope"] { XCTAssertEqual(Contractions.spell(w, prev: "and"), w) }
-        XCTAssertTrue(Names.fromContacts("russell", commonness: -11))
+        XCTAssertTrue(Names.fromContacts("mathys", commonness: nil))
+        XCTAssertFalse(Names.fromContacts("health", commonness: -10))  // "City Health" in contacts
+        XCTAssertFalse(Names.fromContacts("auto", commonness: -11.5))
+        XCTAssertEqual(Contractions.spell("health", prev: "apple"), "Health")
+        XCTAssertEqual(Contractions.spell("health", prev: "my"), "health")
+        XCTAssertEqual(Contractions.spell("apple", prev: "an"), "apple")
         XCTAssertFalse(Names.fromContacts("bill", commonness: -9))    // also a word
         XCTAssertFalse(Names.fromContacts("hope", commonness: -8))
         XCTAssertTrue(Names.alsoWords.isDisjoint(with: Names.common))

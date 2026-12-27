@@ -441,6 +441,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         } else {
             proxy.insertText(sep)
         }
+        if let p = prev, Contractions.phrases[p]?.contains(letters(shown)) == true {
+            let lead = p + " ", before = (proxy.documentContextBeforeInput ?? "").dropLast(shown.count + sep.count)
+            if before.hasSuffix(lead) {
+                for _ in 0..<(lead.count + shown.count + sep.count) { proxy.deleteBackward() }
+                proxy.insertText(Names.capitalised(p) + " " + shown + sep)
+            }
+        }
         // The change log: words autocorrect changed, you picked from the bar, or you fixed yourself.
         let was = resumed
         var how: String?

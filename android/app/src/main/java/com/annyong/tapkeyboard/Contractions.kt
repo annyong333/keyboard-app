@@ -46,6 +46,19 @@ object Contractions {
         "wegmans" to "Wegmans", "zillow" to "Zillow",
     )
 
+    /** Names made of two words, each capitalised only as part of the name: "Apple Health", but "an apple" and "my health". */
+    val PHRASES: Map<String, Set<String>> = mapOf(
+        "apple" to setOf("health", "music", "pay", "watch", "store", "maps", "card", "pencil", "news", "books", "fitness", "arcade", "intelligence"),
+        "google" to setOf("sheets", "docs", "drive", "maps", "photos", "calendar", "meet", "home", "pay", "chat", "slides", "forms", "classroom", "assistant"),
+        "amazon" to setOf("prime", "fresh", "music", "alexa"),
+        "spotify" to setOf("premium", "wrapped"),
+        "disney" to setOf("plus"),
+        "premier" to setOf("league"),
+        "champions" to setOf("league"),
+        "super" to setOf("bowl"),
+        "world" to setOf("cup", "series"),
+    )
+
     /** Real words that are usually a contraction at the start of a sentence or after these words. */
     val CONTEXTUAL: Map<String, Pair<String, Set<String>>> = mapOf(
         "its" to ("it's" to setOf("and", "but", "so", "think", "know", "because", "cause", "cuz", "guess", "hope", "sure", "maybe",
@@ -83,6 +96,7 @@ object Contractions {
 
     fun spell(w: String, prev: String?): String {
         (ALWAYS[w] ?: CAPITALIZED[w])?.let { return it }
+        if (prev != null && PHRASES[prev]?.contains(w) == true) return w.replaceFirstChar { it.uppercaseChar() }
         val c = CONTEXTUAL[w]
         if (c != null && (prev == null || prev in c.second)) return c.first
         val m = MOSTLY[w]

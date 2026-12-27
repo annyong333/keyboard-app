@@ -110,6 +110,13 @@ clear()
 for c in "dont ": tap(c)
 check("contraction gets its apostrophe", text(), "Don't ")
 shot("4-dont")
+# 5b. Two-word names: "apple health" becomes "Apple Health", but "an apple" stays.
+clear()
+for c in "i use apple health ": tap(c)
+check("two-word name capitalised together", text(), "I use Apple Health ")
+clear()
+for c in "an apple ": tap(c)
+check("apple alone stays lowercase", text(), "An apple ")
 # 6. Backspacing over the space after a word picks the word up again, so you can finish it ("thing" -> "things").
 clear()
 for c in "thing <s ": tap(c)
