@@ -408,9 +408,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         var fix: String?
         if let d = brain.dict, let first = curTaps.first, curTaps.count == w.count {
             let habits = brain.habits
-            fix = Autocorrect.correction(d, curTaps, params(first.w), typed: typed, byHand: capByHand) {
+            fix = Autocorrect.correction(d, curTaps, params(first.w), typed: typed, byHand: capByHand,
+                                         bonus: Autocorrect.pairBonus(prev: prev)) {
                 habits.penalty(prev: prev, typed: w, fix: $0)
             }
+        }
+        if let f = fix, let gap = f.firstIndex(of: " ") {   // a missed space: "inthe" → "in the", each word shaped on its own
+            let a = String(f[..<gap]), b = String(f[f.index(after: gap)...])
+            let caps = typed.count > 1 && typed.allSatisfy({ $0.isUppercase })
+            return shape(a, typed, prev) + " " + shape(b, caps ? b.uppercased() : b, a)
         }
         if let f = fix { return shape(f, typed, prev) }
         if Contractions.spell(w, prev: prev) != w || brain.contactNames[w] != nil { return shape(w, typed, prev) }
@@ -441,6 +447,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
     private func finishWord(sep: String, correct: Bool, chosen: String? = nil) {
         let proxy = textDocumentProxy
         let typed = cur
+        if correct && chosen == nil && fixing && joinWords(sep: sep) { return }
         let prev = previousWord()
         let shown = chosen ?? (correct && fixing ? autoFixed(typed, prev) : typed)
         let corrected = shown != typed && chosen == nil
@@ -479,6 +486,34 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         cur = ""; curTaps = []; undone = [:]; curFixes = []; resumed = nil
         justSpaced = sep == " "
         settle(keep: 1)
+    }
+
+    /// Space tapped instead of the letter above it ("a d" → "and"): joins the word being finished onto the one before
+    /// it when, with c, v, b, n or m between them, they make a common word (see Autocorrect.join). Backspace undoes
+    /// it like any correction. True if it joined them.
+    private func joinWords(sep: String) -> Bool {
+        let proxy = textDocumentProxy
+        guard let d = brain.dict, let last = recent.last, !last.reverted, last.sep == " ", !last.taps.isEmpty else { return false }
+        let typed = cur
+        let a = last.typed.lowercased(), b = typed.lowercased()
+        guard a.allSatisfy({ $0 >= "a" && $0 <= "z" }), b.allSatisfy({ $0 >= "a" && $0 <= "z" }),
+              let joined = Autocorrect.join(d, a, b) else { return false }
+        let lead = last.shown + " "
+        guard (proxy.documentContextBeforeInput ?? "").hasSuffix(lead + typed) else { return false }
+        let shown = shape(joined, last.typed, last.prev)
+        for _ in 0..<(lead.count + typed.count) { proxy.deleteBackward() }
+        proxy.insertText(shown + sep)
+        recent.removeLast()
+        brain.count("corrections")
+        let both = last.typed + " " + typed
+        let changeId = wordFeatures ? brain.logChange(prev: last.prev, typed: both, shown: shown, how: "autocorrect", fixes: "") : nil
+        // No taps: the space tap can't be lined up with a letter, so the joined word teaches nothing.
+        recent.append(Word(taps: [], typed: both, shown: shown, sep: sep, corrected: true, revertTo: last.shown + " " + typed,
+                           fixes: [], prev: last.prev, changeId: changeId))
+        cur = ""; curTaps = []; undone = [:]; curFixes = []; resumed = nil
+        justSpaced = sep == " "
+        settle(keep: 1)
+        return true
     }
 
     /// Learn from finished words, all but the newest `keep` (which you might still undo).

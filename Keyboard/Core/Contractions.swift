@@ -54,6 +54,30 @@ enum Contractions {
         "world": ["cup", "series"],
     ]
 
+    /// Common pairs ("new year", "good morning"): a fix that makes one with the word before gets a small push, so
+    /// "new tear" becomes "new year" when the tap was near the y. See Autocorrect.pairBonus. Same list on Android.
+    static let pairs: [String: Set<String>] = [
+        "new": ["year", "years", "york", "job", "house", "car", "phone"],
+        "happy": ["birthday", "holidays", "anniversary", "new", "hour"],
+        "merry": ["christmas"],
+        "next": ["year", "week", "month", "time", "weekend"],
+        "last": ["year", "week", "month", "time", "night", "weekend"],
+        "this": ["year", "week", "month", "weekend", "morning", "afternoon", "evening"],
+        "good": ["morning", "night", "luck", "job", "idea", "time"],
+        "thank": ["you", "god"],
+        "thanks": ["for"],
+        "see": ["you"],
+        "love": ["you"],
+        "miss": ["you"],
+        "let": ["me", "us"],
+        "on": ["the", "my", "way"],
+        "in": ["the", "a", "my"],
+        "of": ["the", "course"],
+        "at": ["the", "home", "work"],
+        "a": ["lot", "few", "little"],
+        "pick": ["up"],
+    ]
+
     /// Real words that are usually a contraction at the start of a sentence or after these words.
     static let contextual: [String: (form: String, after: Set<String>)] = [
         "its": ("it's", ["and", "but", "so", "think", "know", "because", "cause", "cuz", "guess", "hope", "sure", "maybe",

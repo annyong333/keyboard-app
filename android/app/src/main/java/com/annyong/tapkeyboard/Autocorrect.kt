@@ -79,28 +79,81 @@ object Autocorrect {
     /** A last letter held for effect ("sooo", "yesss", "nooo"), or laughter ("hahaha", "hehe"). Left as typed. */
     fun isStretched(w: String) = REPEAT.containsMatchIn(w) || (w.length >= 4 && LAUGH.matches(w))
 
+    /** Missing space: a word the dictionary doesn't know that is two common words run together ("inthe"). Each part
+     *  must be at least this common, and the pair together this common; the split also costs this much against
+     *  a one-word fix, since a missed space is rarer than a missed key. Same values on iPhone. */
+    const val SPLIT_PART = -9.0
+    const val SPLIT_PAIR = -13.0
+    const val SPLIT_COST = 3.0
+    /** A fix that makes a common pair with the word before ("new tear" → "new year", see Contractions.PAIRS) gets
+     *  this much extra. A real word still needs the usual margin, so only a tap near the other key tips it. */
+    const val PAIR_BONUS = 4.0
+
+    /** Extra score for a candidate after [prev]: [PAIR_BONUS] when they're a common pair. */
+    fun pairBonus(prev: String?): (String) -> Double = { w -> if (prev != null && Contractions.PAIRS[prev]?.contains(w) == true) PAIR_BONUS else 0.0 }
+
+    /** Best way to read [w] as two words ("inthe" → "in" and "the") with their combined score, or null. One-letter
+     *  parts are only "a" and "i". */
+    fun split(dict: Dictionary, w: String): Pair<Pair<String, String>, Double>? = synchronized(dict) {
+        var best: Pair<Pair<String, String>, Double>? = null
+        for (i in 1 until w.length) {
+            val a = w.substring(0, i)
+            val b = w.substring(i)
+            if ((a.length == 1 && a != "a" && a != "i") || (b.length == 1 && b != "a" && b != "i")) continue
+            val fa = dict.freq[a] ?: continue
+            val fb = dict.freq[b] ?: continue
+            if (fa < SPLIT_PART || fb < SPLIT_PART || fa + fb < SPLIT_PAIR) continue
+            if (best == null || fa + fb > best.second) best = (a to b) to (fa + fb)
+        }
+        best
+    }
+
+    /** Space hit instead of a letter on the bottom row: the keys just above the space bar. */
+    private const val ABOVE_SPACE = "cvbnm"
+    /** A joined word must be at least this common ("and", not some rare word that happens to fit). */
+    const val JOIN_MIN = -9.0
+
+    /** A word you typed as a lone letter or a non-word is a real word on its own (one letter: only "a" and "i"). */
+    fun isWord(dict: Dictionary, w: String) = if (w.length == 1) w == "a" || w == "i" else dict.has(w)
+
+    /** Space tapped for the letter above it: the two pieces either side ("a" and "d") with c, v, b, n or m between them
+     *  make a common word ("and"). Only when at least one piece isn't a word by itself. Null if none. */
+    fun join(dict: Dictionary, a: String, b: String): String? {
+        if (a.isEmpty() || b.isEmpty() || (isWord(dict, a) && isWord(dict, b))) return null
+        return synchronized(dict) {
+            ABOVE_SPACE.map { a + it + b }.filter { (dict.freq[it] ?: -99.0) >= JOIN_MIN }.maxByOrNull { dict.freq[it]!! }
+        }
+    }
+
     /**
-     * What autocorrect turns a finished word into (a lowercase dictionary word), or null to leave it as typed.
+     * What autocorrect turns a finished word into (a lowercase dictionary word, or two of them with a space when you
+     * missed one: "in the"), or null to leave it as typed.
      * The one place this is decided: the keyboard and its suggestion bar both ask here. [typed] is as shown
      * (with capitals); [byHand] means you pressed shift for its first letter yourself, so it's likely a name.
-     * [penalty] gives, for a candidate fix, extra margin learned from your undos (zero by default).
+     * [bonus] gives extra score to a candidate for the word before it ([pairBonus]); [penalty] gives, for a candidate
+     * fix, extra margin learned from your undos. Both zero by default.
      */
     fun correction(dict: Dictionary, taps: List<Tap>, p: Params, typed: String, byHand: Boolean,
-                   penalty: (String) -> Double = { 0.0 }): String? {
+                   bonus: (String) -> Double = { 0.0 }, penalty: (String) -> Double = { 0.0 }): String? {
         val w = typed.lowercase()
         if (w.length < 2 || taps.size != w.length || !w.all { it in 'a'..'z' }) return null   // "d" isn't a mistyped "do"
         val capped = byHand && typed[0].isUpperCase()          // "Zoe", "OK": capitalised on purpose
         if (isStretched(w) || isInflected(w, dict)) return null
-        val best = scored(dict, taps, p, 1).firstOrNull() ?: return null
-        if (best.first == w) return null
+        val known = dict.has(w)
+        // A few candidates, so a common pair with the word before can lift one that fits a little worse to the top.
+        val best = scored(dict, taps, p, 4).map { it.first to it.second + bonus(it.first) }.maxByOrNull { it.second }
+        // Two words run together, read exactly as typed: wins when it scores at least as well as any one-word fix.
+        val sp = if (!known && !capped) split(dict, w) else null
+        if (sp != null && (best == null || fitWord(tapTable(taps, p), w) + sp.second - SPLIT_COST >= best.second))
+            return "${sp.first.first} ${sp.first.second}"
+        if (best == null || best.first == w) return null
         if (capped && best.first !in Contractions.CAPITALIZED) return null   // ...unless the fix is too ("Saturdat")
         // A real word you typed exactly is kept unless another fits clearly better; an unknown word unless the fix
         // fits at least passably ("smashburger" stays). Once you've undone this change (see Habits), the fix must
         // beat what you typed by the [penalty]'s margin.
-        val known = dict.has(w)
         val pen = penalty(best.first)
         val margin = if (pen > 0) (if (known) DICT_MARGIN else 0.0) + pen else if (known) DICT_MARGIN else UNKNOWN_MARGIN
-        if (best.second - literal(dict, taps, p, w) < margin) return null
+        if (best.second - (literal(dict, taps, p, w) + bonus(w)) < margin) return null
         return best.first
     }
 

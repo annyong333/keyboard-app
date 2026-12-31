@@ -392,8 +392,15 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         val w = typed.lowercase()
         val d = Brain.dict
         val fix = if (d != null && curTaps.size == w.length && curTaps.isNotEmpty())
-            Autocorrect.correction(d, curTaps, params(curTaps[0].w), typed, capByHand) { Brain.habits.penalty(prev, w, it) } else null
+            Autocorrect.correction(d, curTaps, params(curTaps[0].w), typed, capByHand, Autocorrect.pairBonus(prev)) {
+                Brain.habits.penalty(prev, w, it)
+            } else null
         return when {
+            fix != null && ' ' in fix -> {   // a missed space: "inthe" → "in the", each word shaped on its own
+                val (a, b) = fix.split(' ')
+                val caps = typed.length > 1 && typed.all { it.isUpperCase() }
+                shape(a, typed, prev) + " " + shape(b, if (caps) b.uppercase() else b, a)
+            }
             fix != null -> shape(fix, typed, prev)
             Contractions.spell(w, prev) != w -> shape(w, typed, prev)
             else -> typed
@@ -425,6 +432,7 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
     private fun finishWord(sep: String, correct: Boolean, chosen: String? = null) {
         val ic = currentInputConnection ?: return
         val typed = cur.toString()
+        if (correct && chosen == null && fixing() && joinWords(sep)) return
         val prev = previousWord()
         val shown = chosen ?: if (correct && fixing()) autoFixed(typed, prev) else typed
         val corrected = shown != typed && chosen == null
@@ -459,6 +467,39 @@ class TapKeyboardService : InputMethodService(), KeyboardView.Host {
         cur.clear(); curTaps.clear(); undone.clear(); curFixes.clear(); resumed = null
         justSpaced = sep == " "
         settle(1)
+    }
+
+    /** Space tapped instead of the letter above it ("a d" → "and"): joins the word being finished onto the one before
+     *  it when, with c, v, b, n or m between them, they make a common word (see Autocorrect.join). Backspace undoes
+     *  it like any correction. True if it joined them. */
+    private fun joinWords(sep: String): Boolean {
+        val ic = currentInputConnection ?: return false
+        val d = Brain.dict ?: return false
+        val last = recent.lastOrNull() ?: return false
+        if (last.reverted || last.sep != " " || last.taps.isEmpty()) return false
+        val typed = cur.toString()
+        val a = last.typed.lowercase()
+        val b = typed.lowercase()
+        if (!a.all { it in 'a'..'z' } || !b.all { it in 'a'..'z' }) return false
+        val joined = Autocorrect.join(d, a, b) ?: return false
+        val lead = last.shown + " "
+        if (ic.getTextBeforeCursor(lead.length + typed.length, 0)?.toString() != lead + typed) return false
+        val shown = shape(joined, last.typed, last.prev)
+        ic.beginBatchEdit()
+        ic.setComposingText("", 1)
+        ic.deleteSurroundingText(lead.length, 0)
+        ic.commitText(shown + sep, 1)
+        ic.endBatchEdit()
+        recent.removeAt(recent.size - 1)
+        Brain.count("corrections")
+        val both = "${last.typed} $typed"
+        val change = if (wordFeatures) Brain.logChange(last.prev, both, shown, "autocorrect", "") else null
+        // No taps: the space tap can't be lined up with a letter, so the joined word teaches nothing.
+        recent.add(Word(emptyList(), both, shown, sep, true, "${last.shown} $typed", emptyList(), last.prev, change))
+        cur.clear(); curTaps.clear(); undone.clear(); curFixes.clear(); resumed = null
+        justSpaced = sep == " "
+        settle(1)
+        return true
     }
 
     /** Learn from finished words, all but the newest [keep] (which you might still undo). */

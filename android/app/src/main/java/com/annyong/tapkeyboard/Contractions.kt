@@ -59,6 +59,30 @@ object Contractions {
         "world" to setOf("cup", "series"),
     )
 
+    /** Common pairs ("new year", "good morning"): a fix that makes one with the word before gets a small push, so
+     *  "new tear" becomes "new year" when the tap was near the y. See Autocorrect.pairBonus. Same list on iPhone. */
+    val PAIRS: Map<String, Set<String>> = mapOf(
+        "new" to setOf("year", "years", "york", "job", "house", "car", "phone"),
+        "happy" to setOf("birthday", "holidays", "anniversary", "new", "hour"),
+        "merry" to setOf("christmas"),
+        "next" to setOf("year", "week", "month", "time", "weekend"),
+        "last" to setOf("year", "week", "month", "time", "night", "weekend"),
+        "this" to setOf("year", "week", "month", "weekend", "morning", "afternoon", "evening"),
+        "good" to setOf("morning", "night", "luck", "job", "idea", "time"),
+        "thank" to setOf("you", "god"),
+        "thanks" to setOf("for"),
+        "see" to setOf("you"),
+        "love" to setOf("you"),
+        "miss" to setOf("you"),
+        "let" to setOf("me", "us"),
+        "on" to setOf("the", "my", "way"),
+        "in" to setOf("the", "a", "my"),
+        "of" to setOf("the", "course"),
+        "at" to setOf("the", "home", "work"),
+        "a" to setOf("lot", "few", "little"),
+        "pick" to setOf("up"),
+    )
+
     /** Real words that are usually a contraction at the start of a sentence or after these words. */
     val CONTEXTUAL: Map<String, Pair<String, Set<String>>> = mapOf(
         "its" to ("it's" to setOf("and", "but", "so", "think", "know", "because", "cause", "cuz", "guess", "hope", "sure", "maybe",
