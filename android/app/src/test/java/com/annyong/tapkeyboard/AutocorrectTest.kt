@@ -167,6 +167,23 @@ class AutocorrectTest {
         assertEquals("from", Autocorrect.correction(dict, taps("frim"), p, "frim", false))
     }
 
+    // Bill's screenshot: "Household just autocorrected to" Housbehold, a slip he'd once kept by mistake.
+    @Test fun aKeptSlipIsNeverUsedAsAFix() {
+        val d = Dictionary(File("src/main/assets/dictionary.json").readText())
+        fun fix(w: String) = Autocorrect.correction(d, taps(w), p, w, false)
+        d.addPersonal("housbehold"); d.addPersonal("mathys")
+        for (w in listOf("housbhold", "housebhold", "housrhold", "houshold")) {
+            assertTrue(w, fix(w) != "housbehold")
+            assertFalse(w, "housbehold" in Autocorrect.suggest(d, taps(w), p, 3))
+        }
+        assertEquals("household", fix("housebhold"))
+        assertEquals(null, fix("housbehold"))              // typed exactly, it's still yours to keep
+        assertEquals("mathys", fix("mathyd"))              // a name you kept is still a fix
+        d.removePersonal("housbehold")
+        assertEquals("household", fix("housbehold"))
+        for (w in listOf("smashburger", "facetimed", "mathys")) assertFalse(w, d.looksLikeSlip(w))
+    }
+
     // Bill's screenshot: "a d workouts inthe new tear" should read "and workouts in the new year".
     @Test fun missedSpaceIsSplit() {
         fun fix(s: String) = Autocorrect.correction(dict, taps(s.lowercase()), p, s, false)

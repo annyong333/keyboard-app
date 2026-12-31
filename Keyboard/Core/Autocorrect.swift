@@ -41,13 +41,37 @@ final class WordList {
     func commonness(_ w: String) -> Double? { lock.lock(); defer { lock.unlock() }; return added.contains(w) ? nil : freq[w] }
     private var added = Set<String>()
 
-    /// Words you've chosen to keep: autocorrect leaves them alone and can suggest them.
-    func addPersonal(_ w: String) {
+    /// Words you've chosen to keep: autocorrect leaves them alone and can suggest them. One that looks like a slip
+    /// kept by mistake ("housbehold") is left alone too, but never suggested or used as a fix. `trusted` skips that
+    /// check, for names from your contacts.
+    func addPersonal(_ w: String, trusted: Bool = false) {
+        let slip = !trusted && looksLikeSlip(w)
         lock.lock(); defer { lock.unlock() }
         guard freq[w] == nil else { return }
         freq[w] = -8
         added.insert(w)
+        if slip { return }
         byLen[w.utf8.count, default: []].insert(Entry(word: w, codes: w.utf8.map { $0 &- 97 }, lp: -8), at: 0)
+    }
+
+    /// A long word one letter away (wrong, missing, extra or swapped) from a real dictionary word. Short words are
+    /// let off, since real names often look like that ("mathys" and "maths"). Same rule on Android.
+    func looksLikeSlip(_ w: String) -> Bool {
+        let cs = Array(w)
+        if cs.count < 8 || Autocorrect.isInflected(w, self) { return false }
+        lock.lock(); defer { lock.unlock() }
+        func real(_ s: [Character]) -> Bool { let t = String(s); return freq[t] != nil && !added.contains(t) }
+        let letters = Array("abcdefghijklmnopqrstuvwxyz")
+        for i in 0...cs.count {
+            var s = cs
+            if i < cs.count { s.remove(at: i); if real(s) { return true } }
+            if i + 1 < cs.count { s = cs; s.swapAt(i, i + 1); if real(s) { return true } }
+            for c in letters {
+                s = cs; s.insert(c, at: i); if real(s) { return true }
+                if i < cs.count { s = cs; s[i] = c; if real(s) { return true } }
+            }
+        }
+        return false
     }
 
     /// Takes back a word added with `addPersonal` (never a real dictionary word).
