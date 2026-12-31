@@ -57,7 +57,7 @@ final class Brain {
             guard let url = Bundle(for: Brain.self).url(forResource: "dictionary", withExtension: "json"),
                   let data = try? Data(contentsOf: url), let d = try? WordList(json: data) else { return }
             for w in words { d.addPersonal(w) }
-            DispatchQueue.main.async { for w in self.lexicon { d.addPersonal(w) }; self.dict = d; self.refreshContactNames() }
+            DispatchQueue.main.async { for w in self.lexicon { d.addPersonal(w, trusted: true) }; self.dict = d; self.refreshContactNames() }
         }
     }
 
@@ -111,7 +111,7 @@ final class Brain {
     /// leaves them alone. Not saved, and not listed as learned; they're fetched again each time the keyboard opens.
     private var lexicon = Set<String>()
     func addLexicon(_ words: [String], names: [String] = []) {
-        for w in words where w.count >= 2 && w.allSatisfy({ $0 >= "a" && $0 <= "z" }) { lexicon.insert(w); dict?.addPersonal(w) }
+        for w in words where w.count >= 2 && w.allSatisfy({ $0 >= "a" && $0 <= "z" }) { lexicon.insert(w); dict?.addPersonal(w, trusted: true) }
         for n in names where n.count >= 2 && n.first!.isUppercase && n.dropFirst().allSatisfy({ $0.isLowercase }) {
             let w = n.lowercased()
             if w.allSatisfy({ $0 >= "a" && $0 <= "z" }) { contactSpelling[w] = n }

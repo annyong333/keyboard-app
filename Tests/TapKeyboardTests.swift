@@ -186,6 +186,26 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertEqual(Autocorrect.correction(Self.dict, taps("frim"), p, typed: "frim", byHand: false), "from")
     }
 
+    // Bill's screenshot: "Household just autocorrected to" Housbehold, a slip he'd once kept by mistake.
+    func testAKeptSlipIsNeverUsedAsAFix() throws {
+        let url = Bundle(for: TapKeyboardTests.self).url(forResource: "dictionary", withExtension: "json")!
+        let d = try WordList(json: Data(contentsOf: url))
+        func fix(_ w: String) -> String? { Autocorrect.correction(d, taps(w), p, typed: w, byHand: false) }
+        d.addPersonal("housbehold"); d.addPersonal("mathys")
+        for w in ["housbhold", "housebhold", "housrhold", "houshold"] {
+            XCTAssertNotEqual(fix(w), "housbehold", w)
+            XCTAssertFalse(Autocorrect.suggest(d, taps(w), p, k: 3).contains("housbehold"), w)
+        }
+        XCTAssertEqual(fix("housebhold"), "household")
+        XCTAssertNil(fix("housbehold"))                    // typed exactly, it's still yours to keep
+        XCTAssertEqual(fix("mathyd"), "mathys")            // a name you kept is still a fix
+        d.removePersonal("housbehold")
+        XCTAssertEqual(fix("housbehold"), "household")
+        for w in ["smashburger", "facetimed", "mathys"] { XCTAssertFalse(d.looksLikeSlip(w), w) }
+        d.addPersonal("housbehold", trusted: true)         // from your contacts: a real name, however it looks
+        XCTAssertEqual(fix("housbhold"), "housbehold")
+    }
+
     // Bill's screenshot: "a d workouts inthe new tear" should read "and workouts in the new year".
     func testMissedSpaceIsSplit() {
         func fix(_ s: String, byHand: Bool = false) -> String? {

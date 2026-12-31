@@ -33,18 +33,38 @@ class Dictionary(json: String) {
 
     fun has(w: String) = freq.containsKey(w)
 
-    /** Words you've chosen to keep: autocorrect leaves them alone and can suggest them. */
+    private val added = HashSet<String>()
+
+    /** Words you've chosen to keep: autocorrect leaves them alone and can suggest them. One that looks like a slip
+     *  kept by mistake ("housbehold") is left alone too, but never suggested or used as a fix. */
     @Synchronized
     fun addPersonal(w: String) {
         if (has(w)) return
-        freq[w] = -8.0; byLen.getOrPut(w.length) { ArrayList() }.add(0, w)
+        val slip = looksLikeSlip(w)
+        freq[w] = -8.0; added.add(w)
+        if (!slip) byLen.getOrPut(w.length) { ArrayList() }.add(0, w)
+    }
+
+    /** A long word one letter away (wrong, missing, extra or swapped) from a real dictionary word. Short words are
+     *  let off, since real names often look like that ("mathys" and "maths"). Same rule on iPhone. */
+    @Synchronized
+    fun looksLikeSlip(w: String): Boolean {
+        if (w.length < 8 || Autocorrect.isInflected(w, this)) return false
+        fun real(s: String) = freq.containsKey(s) && s !in added
+        for (i in 0..w.length) {
+            val a = w.substring(0, i); val b = w.substring(i)
+            if (b.isNotEmpty() && real(a + b.drop(1))) return true
+            if (b.length > 1 && real(a + b[1] + b[0] + b.drop(2))) return true
+            for (c in 'a'..'z') if (real(a + c + b) || (b.isNotEmpty() && real(a + c + b.drop(1)))) return true
+        }
+        return false
     }
 
     /** Takes back a word added with [addPersonal] (never a real dictionary word). */
     @Synchronized
     fun removePersonal(w: String) {
         if (freq[w] != -8.0) return
-        freq.remove(w); byLen[w.length]?.remove(w)
+        freq.remove(w); added.remove(w); byLen[w.length]?.remove(w)
     }
 }
 
