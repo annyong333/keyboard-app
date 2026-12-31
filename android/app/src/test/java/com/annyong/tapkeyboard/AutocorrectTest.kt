@@ -167,6 +167,33 @@ class AutocorrectTest {
         assertEquals("from", Autocorrect.correction(dict, taps("frim"), p, "frim", false))
     }
 
+    // Bill's screenshot: "a d workouts inthe new tear" should read "and workouts in the new year".
+    @Test fun missedSpaceIsSplit() {
+        fun fix(s: String) = Autocorrect.correction(dict, taps(s.lowercase()), p, s, false)
+        assertEquals("in the", fix("inthe"))
+        assertEquals("of the", fix("ofthe"))
+        assertEquals("i think", fix("ithink"))
+        assertEquals("thank you", fix("thankyou"))
+        for (w in listOf("outlook", "today", "into", "smashburger", "earshot", "lol", "idk")) assertEquals(w, null, fix(w))
+        assertEquals(null, Autocorrect.correction(dict, taps("inthe"), p, "Inthe", true))   // a capital you pressed: a name
+    }
+
+    @Test fun spaceForALetterIsJoined() {
+        assertEquals("and", Autocorrect.join(dict, "a", "d"))
+        assertEquals("once", Autocorrect.join(dict, "o", "ce"))
+        assertEquals("young", Autocorrect.join(dict, "you", "g"))
+        for ((a, b) in listOf("plan" to "b", "vitamin" to "d", "a" to "lot", "i" to "m", "in" to "the")) assertEquals("$a $b", null, Autocorrect.join(dict, a, b))
+    }
+
+    @Test fun commonPairTipsANearMiss() {
+        val t = g.byCh['t']!!
+        val nearY = listOf(Tap(t.cx + 0.4f * g.px, t.cy, W)) + taps("ear")
+        fun fix(taps: List<Tap>, prev: String?) = Autocorrect.correction(dict, taps, p, "tear", false, Autocorrect.pairBonus(prev))
+        assertEquals("year", fix(nearY, "new"))
+        assertEquals(null, fix(nearY, "a"))              // no pair: a real word stays
+        assertEquals(null, fix(taps("tear"), "new"))     // right on the t: you meant it
+    }
+
     // Bill: "i keep accidentally tapping the comma key ... i don't think i need it on the main keyboard".
     @Test fun bottomRowHasNoCommaOrFullStop() {
         val row = g.keys.filter { it.row == 3 }.associateBy { it.id }

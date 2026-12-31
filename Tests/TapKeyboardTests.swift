@@ -186,6 +186,39 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertEqual(Autocorrect.correction(Self.dict, taps("frim"), p, typed: "frim", byHand: false), "from")
     }
 
+    // Bill's screenshot: "a d workouts inthe new tear" should read "and workouts in the new year".
+    func testMissedSpaceIsSplit() {
+        func fix(_ s: String, byHand: Bool = false) -> String? {
+            Autocorrect.correction(Self.dict, taps(s.lowercased()), p, typed: s, byHand: byHand)
+        }
+        XCTAssertEqual(fix("inthe"), "in the")
+        XCTAssertEqual(fix("ofthe"), "of the")
+        XCTAssertEqual(fix("ithink"), "i think")
+        XCTAssertEqual(fix("thankyou"), "thank you")
+        for w in ["outlook", "today", "into", "smashburger", "earshot", "lol", "idk"] { XCTAssertNil(fix(w), w) }
+        XCTAssertNil(fix("Inthe", byHand: true))   // a capital you pressed: a name
+    }
+
+    func testSpaceForALetterIsJoined() {
+        XCTAssertEqual(Autocorrect.join(Self.dict, "a", "d"), "and")
+        XCTAssertEqual(Autocorrect.join(Self.dict, "o", "ce"), "once")
+        XCTAssertEqual(Autocorrect.join(Self.dict, "you", "g"), "young")
+        for (a, b) in [("plan", "b"), ("vitamin", "d"), ("a", "lot"), ("i", "m"), ("in", "the")] {
+            XCTAssertNil(Autocorrect.join(Self.dict, a, b), "\(a) \(b)")
+        }
+    }
+
+    func testCommonPairTipsANearMiss() {
+        let t = g.byCh["t"]!
+        let nearY = [Tap(x: t.cx + 0.4 * g.px, y: t.cy, w: W)] + taps("ear")
+        func fix(_ ts: [Tap], _ prev: String?) -> String? {
+            Autocorrect.correction(Self.dict, ts, p, typed: "tear", byHand: false, bonus: Autocorrect.pairBonus(prev: prev))
+        }
+        XCTAssertEqual(fix(nearY, "new"), "year")
+        XCTAssertNil(fix(nearY, "a"))              // no pair: a real word stays
+        XCTAssertNil(fix(taps("tear"), "new"))     // right on the t: you meant it
+    }
+
     // Bill: "i keep accidentally tapping the comma key ... i don't think i need it on the main keyboard".
     func testBottomRowHasNoCommaOrFullStop() {
         let row = Dictionary(uniqueKeysWithValues: g.keys.filter { $0.row == 3 }.map { ($0.id, $0) })

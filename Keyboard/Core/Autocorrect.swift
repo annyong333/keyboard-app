@@ -136,25 +136,83 @@ enum Autocorrect {
             (w.count >= 4 && w.range(of: "^(?:ha|he|ah|lo)+[hl]?$", options: .regularExpression) != nil)
     }
 
-    /// What autocorrect turns a finished word into (a lowercase dictionary word), or nil to leave it as typed.
+    /// Missing space: a word the dictionary doesn't know that is two common words run together ("inthe"). Each part
+    /// must be at least this common, and the pair together this common; the split also costs this much against a
+    /// one-word fix, since a missed space is rarer than a missed key. Same values on Android.
+    static let splitPart = -9.0
+    static let splitPair = -13.0
+    static let splitCost = 3.0
+    /// A fix that makes a common pair with the word before ("new tear" → "new year", see Contractions.pairs) gets this
+    /// much extra. A real word still needs the usual margin, so only a tap near the other key tips it.
+    static let pairExtra = 4.0
+    /// Space hit instead of a letter on the bottom row: the keys just above the space bar.
+    private static let aboveSpace = Array("cvbnm")
+    /// A joined word must be at least this common ("and", not some rare word that happens to fit).
+    static let joinMin = -9.0
+
+    /// Extra score for a candidate after `prev`: `pairExtra` when they're a common pair.
+    static func pairBonus(prev: String?) -> (String) -> Double {
+        { w in prev.flatMap { Contractions.pairs[$0] }?.contains(w) == true ? pairExtra : 0 }
+    }
+
+    /// Best way to read `w` as two words ("inthe" → "in" and "the") with their combined score, or nil. One-letter
+    /// parts are only "a" and "i".
+    static func split(_ dict: WordList, _ w: String) -> (String, String, Double)? {
+        let cs = Array(w)
+        return dict.withLock {
+            var best: (String, String, Double)?
+            for i in 1..<max(1, cs.count) {
+                let a = String(cs[..<i]), b = String(cs[i...])
+                if (a.count == 1 && a != "a" && a != "i") || (b.count == 1 && b != "a" && b != "i") { continue }
+                guard let fa = dict.freq[a], let fb = dict.freq[b], fa >= splitPart, fb >= splitPart, fa + fb >= splitPair else { continue }
+                if best == nil || fa + fb > best!.2 { best = (a, b, fa + fb) }
+            }
+            return best
+        }
+    }
+
+    /// A word you typed as a lone letter or a non-word is a real word on its own (one letter: only "a" and "i").
+    static func isWord(_ dict: WordList, _ w: String) -> Bool { w.count == 1 ? w == "a" || w == "i" : dict.has(w) }
+
+    /// Space tapped for the letter above it: the two pieces either side ("a" and "d") with c, v, b, n or m between
+    /// them make a common word ("and"). Only when at least one piece isn't a word by itself. Nil if none.
+    static func join(_ dict: WordList, _ a: String, _ b: String) -> String? {
+        if a.isEmpty || b.isEmpty || (isWord(dict, a) && isWord(dict, b)) { return nil }
+        return dict.withLock {
+            aboveSpace.map { a + String($0) + b }.compactMap { w in dict.freq[w].map { (w, $0) } }
+                .filter { $0.1 >= joinMin }.max { $0.1 < $1.1 }?.0
+        }
+    }
+
+    /// What autocorrect turns a finished word into (a lowercase dictionary word, or two of them with a space when you
+    /// missed one: "in the"), or nil to leave it as typed.
     /// The one place this is decided: the keyboard and its suggestion bar both ask here. `typed` is as shown
     /// (with capitals); `byHand` means you pressed shift for its first letter yourself, so it's likely a name.
-    /// `penalty` gives, for a candidate fix, extra margin learned from your undos (see Habits; zero by default).
+    /// `bonus` gives extra score to a candidate for the word before it (`pairBonus`); `penalty` gives, for a candidate
+    /// fix, extra margin learned from your undos (see Habits). Both zero by default.
     static func correction(_ dict: WordList, _ taps: [Tap], _ p: Params, typed: String, byHand: Bool,
+                           bonus: (String) -> Double = { _ in 0 },
                            penalty: (String) -> Double = { _ in 0 }) -> String? {
         let w = typed.lowercased()
         guard w.count >= 2, taps.count == w.count, w.allSatisfy({ $0 >= "a" && $0 <= "z" }) else { return nil }   // "d" isn't a mistyped "do"
         let capped = byHand && typed.first?.isUppercase == true            // "Zoe", "OK": capitalised on purpose
         if isStretched(w) || isInflected(w, dict) { return nil }
-        guard let best = scored(dict, taps, p, k: 1).first, best.0 != w else { return nil }
+        let known = dict.has(w)
+        // A few candidates, so a common pair with the word before can lift one that fits a little worse to the top.
+        let best = scored(dict, taps, p, k: 4).map { ($0.0, $0.1 + bonus($0.0)) }.max { $0.1 < $1.1 }
+        // Two words run together, read exactly as typed: wins when it scores at least as well as any one-word fix.
+        if !known, !capped, let sp = split(dict, w) {
+            let typedFit = literal(dict, taps, p, w) - (dict.withLock { dict.freq[w] } ?? -16)
+            if best == nil || typedFit + sp.2 - splitCost >= best!.1 { return sp.0 + " " + sp.1 }
+        }
+        guard let best, best.0 != w else { return nil }
         if capped && Contractions.capitalized[best.0] == nil { return nil }  // ...unless the fix is too ("Saturdat")
         // A real word you typed exactly is kept unless another fits clearly better; an unknown word unless the fix
         // fits at least passably ("smashburger" stays). Once you've undone this change (see Habits), the fix must
         // beat what you typed by the penalty's margin.
-        let known = dict.has(w)
         let pen = penalty(best.0)
         let margin = pen > 0 ? (known ? dictMargin : 0) + pen : (known ? dictMargin : unknownMargin)
-        if best.1 - literal(dict, taps, p, w) < margin { return nil }
+        if best.1 - (literal(dict, taps, p, w) + bonus(w)) < margin { return nil }
         return best.0
     }
 
