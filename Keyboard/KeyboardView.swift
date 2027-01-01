@@ -21,12 +21,21 @@ protocol KeyboardHost: AnyObject {
     func onLogo()
     /// The emoji button (top right): opens or closes the emoji panel.
     func onEmoji()
+    /// The mic button (left of the emoji button): starts voice typing. Hidden in password fields.
+    var mic: Bool { get }
+    func onMic()
+    /// Voice typing is on: what to show instead of the keys, or nil.
+    var voice: VoicePanel? { get }
+    func onVoiceTap(cancel: Bool)
     /// Which emoji tab is showing (0 = recently used).
     var emojiTab: Int { get }
     /// The keys as they are now (letters, symbols or the emoji panel) for a keyboard `w` points wide.
     func geometry(_ w: Double) -> Geometry
 }
 
+
+/// What the keyboard shows while you're voice typing.
+struct VoicePanel { let status: String; let text: String; let level: Double }
 
 /// Draws the suggestion strip and the keys, and reports where each finger lands.
 final class KeyboardView: UIView, UIInputViewAudioFeedback {
@@ -52,6 +61,39 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
     /// Width of the thumbprint button at the left of the suggestion bar.
     static let logoW = 44.0
 
+    /// Width of the buttons at the right of the suggestion bar: emoji, and the mic when there is one.
+    private var rightW: CGFloat { Self.logoW + (host?.mic == true ? Self.micW : 0) }
+    static let micW = 40.0
+    /// Width of Cancel at the left of the bar while voice typing. Everywhere else is Done.
+    static let cancelW = 90.0
+
+    private func text(_ s: String, _ r: CGRect, _ font: UIFont, _ color: UIColor, _ align: NSTextAlignment, wraps: Bool = false) {
+        let para = NSMutableParagraphStyle(); para.alignment = align; para.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
+        (s as NSString).draw(with: r, options: [.usesLineFragmentOrigin], attributes: [.font: font, .foregroundColor: color, .paragraphStyle: para], context: nil)
+    }
+
+    private func drawVoice(_ v: VoicePanel, _ pal: Palette) {
+        let bar = UIFont.systemFont(ofSize: 17), bold = UIFont.boldSystemFont(ofSize: 17), w = bounds.width
+        let y = (Self.stripH - bar.lineHeight) / 2, sub = UIColor(rgba: pal.stripText), main = UIColor(rgba: pal.stripMain)
+        text("Cancel", CGRect(x: 14, y: y, width: Self.cancelW - 14, height: bar.lineHeight), bar, sub, .left)
+        text(v.status, CGRect(x: Self.cancelW, y: y, width: w - 2 * Self.cancelW, height: bar.lineHeight), bar, sub, .center)
+        text("Done", CGRect(x: w - Self.cancelW, y: y, width: Self.cancelW - 14, height: bar.lineHeight), bold, main, .right)
+        // A bar that grows with your voice, so you can see it's hearing you.
+        let mw = 24 + (w * 0.6 - 24) * CGFloat(min(1, v.level * 6))
+        UIColor(rgba: pal.ret).setFill()
+        UIBezierPath(roundedRect: CGRect(x: (w - mw) / 2, y: Self.stripH + 12, width: mw, height: 6), cornerRadius: 3).fill()
+        // The words so far; only the end of a long message, since that's the part you're checking.
+        let font = UIFont.systemFont(ofSize: 20), box = CGRect(x: 16, y: Self.stripH + 32, width: w - 32, height: max(0, bounds.height - Self.stripH - 44))
+        var s = v.text
+        while !s.isEmpty, (s as NSString).boundingRect(with: CGSize(width: box.width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin],
+                                                       attributes: [.font: font], context: nil).height > box.height {
+            let rest = s.drop { $0 == "…" }.drop { !$0.isWhitespace }.drop { $0.isWhitespace }
+            if rest.isEmpty { break }
+            s = "…" + rest
+        }
+        text(s.isEmpty ? "Say something, then tap anywhere to finish." : s, box, font, s.isEmpty ? sub : main, s.isEmpty ? .center : .left, wraps: true)
+    }
+
     private func fill(_ ctx: CGContext, _ colors: [RGBA], _ r: CGRect) {
         if colors.count >= 2, let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
                                                  colors: colors.map { UIColor(rgba: $0).cgColor } as CFArray, locations: [0, 1]) {
@@ -67,6 +109,8 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
         fill(ctx, pal.bg, bounds)
         if !pal.stripBg.isEmpty { fill(ctx, pal.stripBg, CGRect(x: 0, y: 0, width: bounds.width, height: Self.stripH)) }
 
+        if let v = host.voice { drawVoice(v, pal); return }
+
         // suggestion bar: the thumbprint button, then up to three suggestions
         Thumbprint.draw(in: CGRect(x: Self.logoW / 2 - 11, y: Self.stripH / 2 - 11, width: 22, height: 22), color: UIColor(rgba: pal.mark))
         // The emoji button (top right), the same size as the thumbprint button.
@@ -74,13 +118,17 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
         ((host.layer == .emoji ? "⌨️" : "🙂") as NSString).draw(
             in: CGRect(x: bounds.width - Self.logoW, y: (Self.stripH - eFont.lineHeight) / 2, width: Self.logoW, height: eFont.lineHeight),
             withAttributes: [.font: eFont, .paragraphStyle: ePara, .foregroundColor: UIColor(rgba: pal.mark)])
-        let x0 = Self.logoW, slot = (bounds.width - 2 * x0) / 3
+        if host.mic, let icon = UIImage(systemName: "mic.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18))?
+            .withTintColor(UIColor(rgba: pal.mark), renderingMode: .alwaysOriginal) {
+            icon.draw(at: CGPoint(x: bounds.width - rightW + (Self.micW - icon.size.width) / 2, y: (Self.stripH - icon.size.height) / 2))
+        }
+        let x0 = Self.logoW, slot = (bounds.width - x0 - rightW) / 3
         let sub = UIColor(rgba: pal.stripText)
         for (i, item) in host.strip.prefix(3).enumerated() {
             let font = item.main ? UIFont.boldSystemFont(ofSize: 17) : UIFont.systemFont(ofSize: 17)
             let para = NSMutableParagraphStyle(); para.alignment = .center; para.lineBreakMode = .byTruncatingTail
             let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: item.main ? UIColor(rgba: pal.stripMain) : sub, .paragraphStyle: para]
-            let w = item.wide ? bounds.width - x0 : slot
+            let w = item.wide ? bounds.width - x0 - rightW : slot
             let r = CGRect(x: x0 + slot * CGFloat(i) + 4, y: (Self.stripH - font.lineHeight) / 2, width: w - 8, height: font.lineHeight)
             (item.text as NSString).draw(in: r, withAttributes: attrs)
             if i > 0 { sub.withAlphaComponent(0.4).setFill(); UIRectFill(CGRect(x: x0 + slot * CGFloat(i), y: 12, width: 0.5, height: Self.stripH - 24)) }
@@ -124,10 +172,15 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
         guard let host = host else { return }
         for t in touches {
             let p = t.location(in: self)
+            if host.voice != nil {
+                host.onVoiceTap(cancel: Double(p.y) < Self.stripH && Double(p.x) < Self.cancelW)
+                break
+            }
             if Double(p.y) < Self.stripH {
                 if Double(p.x) < Self.logoW { host.onLogo(); continue }
                 if Double(p.x) > Double(bounds.width) - Self.logoW { host.onEmoji(); setNeedsDisplay(); continue }
-                let slot = (Double(bounds.width) - 2 * Self.logoW) / 3
+                if p.x > bounds.width - rightW { host.onMic(); continue }
+                let slot = (Double(bounds.width) - Self.logoW - Double(rightW)) / 3
                 host.onStrip(min(2, max(0, Int((Double(p.x) - Self.logoW) / slot))))
                 continue
             }

@@ -134,6 +134,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
                 .flatMap { $0.documentText.split { !$0.isLetter }.map(String.init) }
             DispatchQueue.main.async { self?.brain.addLexicon(words, names: names) }
         }
+        dictation.onChange = { [weak self] in self?.kv.setNeedsDisplay() }
+        dictation.onDone = { [weak self] in self?.typeVoice($0) }
+        dictation.onFail = { [weak self] in self?.showHint($0) }
         brain.checkReset()
         theme = Theme.named(Store.shared?.string(forKey: "theme"))
         startField()
@@ -143,10 +146,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
         super.viewDidAppear(animated)
         // iOS delays touches near the screen edges while it checks for system gestures; keys need them at once.
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
+        if mic && hasFullAccess && Dictation.allowed { dictation.prepare(in: view) }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        dictation.close()
         settle(keep: 0)
         brain.save()
     }
@@ -324,10 +329,62 @@ final class KeyboardViewController: UIInputViewController, KeyboardHost {
 
     /// Shown in the suggestion bar for a few seconds when the app couldn't be opened.
     private var hint: String?
-    private func showHint() {
-        hint = hasFullAccess ? "Open the Thumbprint app for settings" : "Turn on Full Access to open settings"
+    private func showHint(_ text: String? = nil) {
+        let h = text ?? (hasFullAccess ? "Open the Thumbprint app for settings" : "Turn on Full Access to open settings")
+        hint = h
         refresh()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.hint = nil; self?.refresh() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            if self?.hint == h { self?.hint = nil; self?.refresh() }
+        }
+    }
+
+    // MARK: voice typing
+
+    private let dictation = Dictation()
+    var mic: Bool { textDocumentProxy.isSecureTextEntry != true }
+
+    var voice: VoicePanel? {
+        let status: String
+        switch dictation.state {
+        case .idle: return nil
+        case .starting: status = "Starting…"
+        case .listening: status = "Listening"
+        case .finishing: status = "Finishing…"
+        }
+        return VoicePanel(status: status, text: dictation.text, level: Double(dictation.level))
+    }
+
+    func onMic() {
+        guard hasFullAccess else { showHint("Turn on Full Access to use voice"); return }
+        guard Dictation.allowed else { showHint("Turn on voice typing in the app"); return }
+        if !cur.isEmpty { finishWord(sep: " ", correct: true) }
+        hint = nil
+        if layer != .letters { layer = .letters }
+        // Names and words of yours to listen for. Apple asks for at most 100.
+        let names = brain.contactNames.values.sorted(), mine = brain.personal.filter { brain.dict?.looksLikeSlip($0) != true }
+        dictation.start(in: view, vocabulary: Array((mine.suffix(50) + names).prefix(100)))
+        refresh()
+    }
+
+    func onVoiceTap(cancel: Bool) {
+        if cancel { dictation.cancel() } else { dictation.finish() }
+        refresh()
+    }
+
+    /// Put what you said at the cursor.
+    private func typeVoice(_ heard: String) {
+        guard !heard.isEmpty else { showHint("Didn't hear anything"); return }
+        settle(keep: 0)
+        recent.forEach { $0.canRevert = false }
+        let proxy = textDocumentProxy
+        let text = DictationText.typed(heard, before: proxy.documentContextBeforeInput ?? "", after: proxy.documentContextAfterInput ?? "") { word in
+            let w = word.lowercased()
+            return Contractions.spell(w, prev: "") != w || brain.contactNames[w] != nil || brain.dict?.has(w) == false
+        }
+        proxy.insertText(text)
+        justSpaced = text.hasSuffix(" "); lastSpace = .distantPast
+        autoCaps()
+        refresh()
     }
 
     private func delete() {
