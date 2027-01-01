@@ -87,9 +87,8 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
         var s = v.text
         while !s.isEmpty, (s as NSString).boundingRect(with: CGSize(width: box.width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin],
                                                        attributes: [.font: font], context: nil).height > box.height {
-            let rest = s.drop { $0 == "…" }.drop { !$0.isWhitespace }.drop { $0.isWhitespace }
-            if rest.isEmpty { break }
-            s = "…" + rest
+            guard let gap = s.firstIndex(of: " ") else { break }   // drop the first word and try again
+            s = "…" + String(s[s.index(after: gap)...])
         }
         text(s.isEmpty ? "Say something, then tap anywhere to finish." : s, box, font, s.isEmpty ? sub : main, s.isEmpty ? .center : .left, wraps: true)
     }
