@@ -1,3 +1,5 @@
+import AVFoundation
+import Speech
 import SwiftUI
 
 @main
@@ -52,19 +54,57 @@ struct SetupView: View {
                 } footer: {
                     Text("Tapping space may fix a mistyped word. Tap backspace straight away, or the word in quotes above the keys, to undo it. Undo it and the word is added to your dictionary, so it's left alone from then on (names in your contacts are too).")
                 }
+                VoiceSection()
                 Section {
                     Button("Forget what it has learned", role: .destructive) { confirmReset = true }
                 } footer: {
                     Text("Starts learning your taps from scratch. Happens the next time the keyboard opens.")
                 }
                 Section("Privacy") {
-                    Text("Thumbprint has no internet code. iOS's Full Access warning is about what a keyboard could do; Thumbprint uses it only to share what it learns with this app. Everything stays on this phone.")
+                    Text("Thumbprint has no internet code. iOS's Full Access warning is about what a keyboard could do; Thumbprint uses it only to share what it learns with this app, and for voice typing. Everything stays on this phone, including your voice, which isn't saved.")
                 }
             }
             .navigationTitle("Thumbprint")
             .confirmationDialog("Forget everything Thumbprint has learned about your taps?", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("Forget it", role: .destructive) { insights.requestReset() }
             }
+        }
+    }
+}
+
+/// Turning on voice typing. The app has to ask for the microphone, since iOS doesn't let a keyboard ask.
+struct VoiceSection: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var mic = AVAudioSession.sharedInstance().recordPermission
+    @State private var speech = SFSpeechRecognizer.authorizationStatus()
+    @State private var status = Store.shared?.string(forKey: "voiceStatus")
+
+    var body: some View {
+        Section {
+            if mic == .granted && speech == .authorized {
+                Label("Voice typing is on", systemImage: "checkmark.circle.fill")
+                if let status { LabeledContent("Last try", value: status) }
+            } else if mic == .denied || speech == .denied || speech == .restricted {
+                Text("The microphone or speech recognition is switched off for Thumbprint.")
+                Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
+            } else {
+                Button("Turn on voice typing") { ask() }
+            }
+        } header: { Text("Voice typing") } footer: {
+            Text("Tap the mic above the keys, talk, then tap anywhere to finish. Needs Full Access. Your voice is turned into text on this iPhone.")
+        }
+        .onChange(of: phase) { p in if p == .active { reload() } }
+    }
+
+    private func reload() {
+        mic = AVAudioSession.sharedInstance().recordPermission
+        speech = SFSpeechRecognizer.authorizationStatus()
+        status = Store.shared?.string(forKey: "voiceStatus")
+    }
+
+    private func ask() {
+        AVAudioSession.sharedInstance().requestRecordPermission { _ in
+            SFSpeechRecognizer.requestAuthorization { _ in DispatchQueue.main.async { reload() } }
         }
     }
 }

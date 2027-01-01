@@ -206,6 +206,44 @@ final class TapKeyboardTests: XCTestCase {
         XCTAssertEqual(fix("housbhold"), "housbehold")
     }
 
+    // Voice typing: after a pause Apple's recogniser can start over, and the words before the pause must survive.
+    func testVoiceKeepsWordsFromBeforeAPause() {
+        var t = DictationText()
+        t.heard("Meet me"); t.heard("Meet me at the station", partFinished: true)
+        t.heard("Then"); t.heard("Then we can eat")
+        XCTAssertEqual(t.text, "Meet me at the station Then we can eat")
+
+        t = DictationText()                                    // it kept going instead of starting over
+        t.heard("Meet me at the station", partFinished: true); t.heard("Meet me at the station then we can eat")
+        XCTAssertEqual(t.text, "Meet me at the station then we can eat")
+
+        t = DictationText()                                    // started over without saying so
+        t.heard("I will be there in ten"); t.heard("Bring")
+        XCTAssertEqual(t.text, "I will be there in ten Bring")
+
+        t = DictationText()                                    // it changed its mind about the first word
+        t.heard("Eye"); t.heard("I think"); t.heard("I think so", partFinished: true); t.heard("")
+        XCTAssertEqual(t.text, "I think so")
+        t.commit(); t.heard("I do")
+        XCTAssertEqual(t.text, "I think so I do")
+    }
+
+    func testVoiceTextFitsWhereTheCursorIs() {
+        func typed(_ s: String, _ before: String, _ after: String = "") -> String {
+            DictationText.typed(s, before: before, after: after) { ["Helen", "Tuesday"].contains($0) }
+        }
+        XCTAssertEqual(typed("See you soon.", ""), "See you soon. ")
+        XCTAssertEqual(typed("See you soon.", "Ok. "), "See you soon. ")
+        XCTAssertEqual(typed("See you soon.", "Ok."), " See you soon. ")
+        XCTAssertEqual(typed("See you soon.", "I will "), "see you soon. ")
+        XCTAssertEqual(typed("See you soon.", "I will"), " see you soon. ")
+        XCTAssertEqual(typed("Helen called", "I think "), "Helen called ")
+        XCTAssertEqual(typed("I'll go", "ok "), "I'll go ")
+        XCTAssertEqual(typed("NFL game", "the "), "NFL game ")
+        XCTAssertEqual(typed("Big", "a ", " dog"), "big")
+        XCTAssertEqual(typed("  ", "a "), "")
+    }
+
     // Bill's screenshot: "a d workouts inthe new tear" should read "and workouts in the new year".
     func testMissedSpaceIsSplit() {
         func fix(_ s: String, byHand: Bool = false) -> String? {

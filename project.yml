@@ -31,6 +31,8 @@ targets:
         UIRequiresFullScreen: true   # portrait only; without this Apple wants every orientation for iPad multitasking
         ITSAppUsesNonExemptEncryption: false
         NSFaceIDUsageDescription: Face ID keeps the words you typed, and what Thumbprint learned from them, hidden until you ask to see them.
+        NSMicrophoneUsageDescription: Voice typing listens only after you tap the mic on the keyboard, and turns your speech into text on this iPhone.
+        NSSpeechRecognitionUsageDescription: Voice typing turns your speech into text on this iPhone. Your voice is never sent anywhere.
         CFBundleURLTypes:   # thumbprint://settings, opened by the keyboard's thumbprint button
           - CFBundleURLName: com.billroth.tapkeyboard
             CFBundleURLSchemes: [thumbprint]
@@ -52,6 +54,8 @@ targets:
       path: Keyboard/Info.plist
       properties:
         CFBundleDisplayName: Thumbprint
+        NSMicrophoneUsageDescription: Voice typing listens only after you tap the mic on the keyboard, and turns your speech into text on this iPhone.
+        NSSpeechRecognitionUsageDescription: Voice typing turns your speech into text on this iPhone. Your voice is never sent anywhere.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
